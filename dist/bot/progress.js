@@ -1,4 +1,4 @@
-import { IS_COMPONENTS_V2, textContainer } from './components.js';
+import { IS_COMPONENTS_V2, textContainer, withMentions } from './components.js';
 import { NO_MENTIONS } from './mentions.js';
 import { reactSafely, removeOwnReaction } from './reactions.js';
 /**
@@ -55,7 +55,7 @@ export async function startProgress(message, opts) {
             if (finished)
                 return false;
             finished = true; // set first, so a late update() cannot overwrite the result
-            const body = typeof result === 'string' ? textBody(result) : { allowedMentions: mentions, ...result };
+            const body = typeof result === 'string' ? textBody(result) : withMentions(result, mentions);
             let ok = await edit(body);
             if (!ok && doneOpts?.fallbackText !== undefined)
                 ok = await edit(textBody(doneOpts.fallbackText));

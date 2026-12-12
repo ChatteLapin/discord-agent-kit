@@ -11,6 +11,17 @@ export declare const IS_COMPONENTS_V2: number;
 export declare const SUPPRESS_NOTIFICATIONS: number;
 /** MessageFlags.Ephemeral (1 << 6). */
 export declare const EPHEMERAL: number;
+/**
+ * Add a flag to whatever `flags` value a caller passed (a number, a BitField, an array of flags, or a flag name),
+ * keeping the caller's flags.
+ */
+export declare function addFlag(existing: unknown, flag: number): number | unknown[];
+/** True when `flags` (a number or a BitField) has `flag`. */
+export declare function hasFlag(flags: unknown, flag: number): boolean;
+/** Return `body` with allowedMentions set to `fallback` unless the caller set it (an explicit undefined counts as unset). */
+export declare function withMentions<T extends {
+    allowedMentions?: unknown;
+}>(body: T, fallback: unknown): T;
 /** Wrap a raw component object so discord.js serializes it as-is. */
 export declare function v2<T extends object>(obj: T): T & {
     toJSON(): T;
@@ -19,7 +30,11 @@ export type RawComponent = {
     type: number;
     [key: string]: unknown;
 };
-/** A Text Display (type 10). Markdown is allowed. */
+/**
+ * A Text Display (type 10). Markdown is allowed. Clipped to 4000 characters; note that Discord also limits
+ * the total of all Text Displays in one message to 4000 (DISCORD_LIMITS.v2TextTotal) — split long text
+ * into several messages with splitForDiscord.
+ */
 export declare function text(content: string): RawComponent;
 /** A Separator (type 14). */
 export declare function separator(opts?: {

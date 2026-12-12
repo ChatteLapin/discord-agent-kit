@@ -32,7 +32,7 @@ const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xd
 /** Where to cut `s` so that the first part is at most `max` UTF-16 units and no surrogate pair is split. */
 function safeCut(s: string, max: number): number {
   if (max <= 0) return 0;
-  return max > 1 && isHighSurrogate(s.charCodeAt(max - 1)) ? max - 1 : max;
+  return isHighSurrogate(s.charCodeAt(max - 1)) ? max - 1 : max;
 }
 
 export interface ClipOptions {
@@ -67,7 +67,7 @@ function cutLine(line: string, limit: number, wordBreak: boolean): string[] {
   while (rest.length > limit) {
     let cut = safeCut(rest, limit);
     if (wordBreak) {
-      const space = rest.lastIndexOf(' ', cut);
+      const space = rest.lastIndexOf(' ', cut - 1);
       if (space >= Math.floor(limit / 2)) cut = space + 1;
     }
     out.push(rest.slice(0, cut));
@@ -116,8 +116,8 @@ export function splitForDiscord(text: string, opts: number | SplitOptions = {}):
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError('limit must be a positive integer');
   if (!o.fences) return splitPlain(text, limit, o.wordBreak ?? false);
 
-  // Reserve room for "```lang\n" at the start and "\n```" at the end of a piece.
-  const reserve = 20;
+  // Reserve room for "```" + language (up to 15) + "\n" at the start and "\n```" at the end of a piece.
+  const reserve = 3 + 15 + 1 + 4;
   if (limit <= reserve + 10) return splitPlain(text, limit, o.wordBreak ?? false);
   const pieces = splitPlain(text, limit - reserve, o.wordBreak ?? false);
   const out: string[] = [];

@@ -1,6 +1,6 @@
 /** Sending: long text in pieces, to a channel by ID, DMs, and the typing indicator. */
 import type { Client, Message, MessageCreateOptions, MessageReplyOptions } from 'discord.js';
-import { SUPPRESS_NOTIFICATIONS } from './components.js';
+import { SUPPRESS_NOTIFICATIONS, addFlag, withMentions } from './components.js';
 import { hasDiscordCode, DiscordErrorCode, discordErrorCode } from './errors.js';
 import { NO_MENTIONS, mentionOnly } from './mentions.js';
 import { splitForDiscord, type SplitOptions } from './text.js';
@@ -121,12 +121,9 @@ export async function sendTo(
 ): Promise<Message | null> {
   try {
     const channel = await fetchSendableChannel(client, channelId);
-    const body: MessageCreateOptions = typeof payload === 'string' ? { content: payload } : { ...payload };
-    if (body.allowedMentions === undefined) body.allowedMentions = opts.mentionUsers ? mentionOnly(opts.mentionUsers) : NO_MENTIONS;
-    if (opts.silent) {
-      const flags = typeof body.flags === 'number' ? body.flags : 0;
-      (body as { flags: number }).flags = flags | SUPPRESS_NOTIFICATIONS;
-    }
+    let body: MessageCreateOptions = typeof payload === 'string' ? { content: payload } : { ...payload };
+    body = withMentions(body, opts.mentionUsers ? mentionOnly(opts.mentionUsers) : NO_MENTIONS);
+    if (opts.silent) (body as { flags: unknown }).flags = addFlag(body.flags, SUPPRESS_NOTIFICATIONS);
     return await channel.send(body);
   } catch (err) {
     opts.onError?.(err);
@@ -140,7 +137,7 @@ export type DmResult = { ok: true; message: Message } | { ok: false; code?: numb
 export async function sendDM(user: { send(options: MessageCreateOptions): Promise<Message> }, payload: string | MessageCreateOptions): Promise<DmResult> {
   try {
     const body: MessageCreateOptions = typeof payload === 'string' ? { content: payload } : payload;
-    return { ok: true, message: await user.send({ allowedMentions: NO_MENTIONS, ...body }) };
+    return { ok: true, message: await user.send(withMentions(body, NO_MENTIONS)) };
   } catch (error) {
     const code = discordErrorCode(error);
     return code === undefined ? { ok: false, error } : { ok: false, code, error };
@@ -200,7 +197,7 @@ export async function dmOrReply(
   if ((opts.fallbackOn ?? 'closed') === 'closed' && !hasDiscordCode(r.error, DiscordErrorCode.CannotSendMessagesToThisUser)) return null;
   try {
     const body: MessageReplyOptions = typeof replyPayload === 'string' ? { content: replyPayload } : replyPayload;
-    await message.reply({ allowedMentions: NO_MENTIONS, ...body });
+    await message.reply(withMentions(body, NO_MENTIONS));
     return 'reply';
   } catch (err) {
     opts.onReplyError?.(err);

@@ -32,9 +32,9 @@ export function redactDiscordUrl(url) {
 /** A short, log-safe description of an error (tokens in URLs are removed). */
 export function describeDiscordError(err) {
     if (typeof err !== 'object' || err === null)
-        return { message: String(err) };
+        return { message: redactDiscordUrl(String(err)) };
     const e = err;
-    const info = { message: typeof e.message === 'string' ? redactDiscordUrl(e.message) : String(err) };
+    const info = { message: redactDiscordUrl(typeof e.message === 'string' ? e.message : String(err)) };
     const code = discordErrorCode(err);
     if (code !== undefined)
         info.code = code;

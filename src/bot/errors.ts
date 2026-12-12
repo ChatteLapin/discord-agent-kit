@@ -43,9 +43,9 @@ export interface DiscordErrorInfo {
 
 /** A short, log-safe description of an error (tokens in URLs are removed). */
 export function describeDiscordError(err: unknown): DiscordErrorInfo {
-  if (typeof err !== 'object' || err === null) return { message: String(err) };
+  if (typeof err !== 'object' || err === null) return { message: redactDiscordUrl(String(err)) };
   const e = err as { message?: unknown; status?: unknown; method?: unknown; url?: unknown };
-  const info: DiscordErrorInfo = { message: typeof e.message === 'string' ? redactDiscordUrl(e.message) : String(err) };
+  const info: DiscordErrorInfo = { message: redactDiscordUrl(typeof e.message === 'string' ? e.message : String(err)) };
   const code = discordErrorCode(err);
   if (code !== undefined) info.code = code;
   if (typeof e.status === 'number') info.status = e.status;

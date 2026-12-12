@@ -15,6 +15,34 @@ export const SUPPRESS_NOTIFICATIONS = 1 << 12;
 /** MessageFlags.Ephemeral (1 << 6). */
 export const EPHEMERAL = 1 << 6;
 
+type FlagsLike = number | { bitfield: number } | readonly unknown[] | string | undefined | null;
+
+/**
+ * Add a flag to whatever `flags` value a caller passed (a number, a BitField, an array of flags, or a flag name),
+ * keeping the caller's flags.
+ */
+export function addFlag(existing: unknown, flag: number): number | unknown[] {
+  const f = existing as FlagsLike;
+  if (f === undefined || f === null) return flag;
+  if (typeof f === 'number') return f | flag;
+  if (Array.isArray(f)) return [...f, flag];
+  if (typeof f === 'object' && typeof (f as { bitfield?: unknown }).bitfield === 'number') return (f as { bitfield: number }).bitfield | flag;
+  return [f, flag];
+}
+
+/** True when `flags` (a number or a BitField) has `flag`. */
+export function hasFlag(flags: unknown, flag: number): boolean {
+  if (typeof flags === 'number') return (flags & flag) === flag;
+  const f = flags as { bitfield?: unknown; has?: (n: number) => boolean } | null | undefined;
+  if (typeof f?.bitfield === 'number') return (f.bitfield & flag) === flag;
+  return typeof f?.has === 'function' ? f.has(flag) : false;
+}
+
+/** Return `body` with allowedMentions set to `fallback` unless the caller set it (an explicit undefined counts as unset). */
+export function withMentions<T extends { allowedMentions?: unknown }>(body: T, fallback: unknown): T {
+  return body.allowedMentions === undefined ? { ...body, allowedMentions: fallback } : body;
+}
+
 /** Wrap a raw component object so discord.js serializes it as-is. */
 export function v2<T extends object>(obj: T): T & { toJSON(): T } {
   return { ...obj, toJSON: () => obj };
@@ -22,9 +50,13 @@ export function v2<T extends object>(obj: T): T & { toJSON(): T } {
 
 export type RawComponent = { type: number; [key: string]: unknown };
 
-/** A Text Display (type 10). Markdown is allowed. */
+/**
+ * A Text Display (type 10). Markdown is allowed. Clipped to 4000 characters; note that Discord also limits
+ * the total of all Text Displays in one message to 4000 (DISCORD_LIMITS.v2TextTotal) — split long text
+ * into several messages with splitForDiscord.
+ */
 export function text(content: string): RawComponent {
-  return { type: 10, content };
+  return { type: 10, content: clip(content, L.v2TextTotal) };
 }
 
 /** A Separator (type 14). */
@@ -203,12 +235,12 @@ export function v2Payload(
   components: Array<RawComponent | null | undefined | false>,
   extra: Partial<V2Payload> & { flags?: number } = {},
 ): V2Payload {
-  const { flags, ...rest } = extra;
+  const { flags, ...rest } = extra as { flags?: unknown };
   const list = components.filter((c): c is RawComponent => Boolean(c)).map(c => ('toJSON' in c ? c : v2(c)));
   return {
     allowedMentions: NO_MENTIONS,
     ...rest,
-    flags: IS_COMPONENTS_V2 | (typeof flags === 'number' ? flags : 0),
+    flags: addFlag(flags, IS_COMPONENTS_V2),
     components: list,
   } as unknown as V2Payload;
 }

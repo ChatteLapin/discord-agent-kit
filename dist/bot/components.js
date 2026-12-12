@@ -6,13 +6,46 @@ export const IS_COMPONENTS_V2 = 1 << 15;
 export const SUPPRESS_NOTIFICATIONS = 1 << 12;
 /** MessageFlags.Ephemeral (1 << 6). */
 export const EPHEMERAL = 1 << 6;
+/**
+ * Add a flag to whatever `flags` value a caller passed (a number, a BitField, an array of flags, or a flag name),
+ * keeping the caller's flags.
+ */
+export function addFlag(existing, flag) {
+    const f = existing;
+    if (f === undefined || f === null)
+        return flag;
+    if (typeof f === 'number')
+        return f | flag;
+    if (Array.isArray(f))
+        return [...f, flag];
+    if (typeof f === 'object' && typeof f.bitfield === 'number')
+        return f.bitfield | flag;
+    return [f, flag];
+}
+/** True when `flags` (a number or a BitField) has `flag`. */
+export function hasFlag(flags, flag) {
+    if (typeof flags === 'number')
+        return (flags & flag) === flag;
+    const f = flags;
+    if (typeof f?.bitfield === 'number')
+        return (f.bitfield & flag) === flag;
+    return typeof f?.has === 'function' ? f.has(flag) : false;
+}
+/** Return `body` with allowedMentions set to `fallback` unless the caller set it (an explicit undefined counts as unset). */
+export function withMentions(body, fallback) {
+    return body.allowedMentions === undefined ? { ...body, allowedMentions: fallback } : body;
+}
 /** Wrap a raw component object so discord.js serializes it as-is. */
 export function v2(obj) {
     return { ...obj, toJSON: () => obj };
 }
-/** A Text Display (type 10). Markdown is allowed. */
+/**
+ * A Text Display (type 10). Markdown is allowed. Clipped to 4000 characters; note that Discord also limits
+ * the total of all Text Displays in one message to 4000 (DISCORD_LIMITS.v2TextTotal) — split long text
+ * into several messages with splitForDiscord.
+ */
 export function text(content) {
-    return { type: 10, content };
+    return { type: 10, content: clip(content, L.v2TextTotal) };
 }
 /** A Separator (type 14). */
 export function separator(opts = {}) {
@@ -146,7 +179,7 @@ export function v2Payload(components, extra = {}) {
     return {
         allowedMentions: NO_MENTIONS,
         ...rest,
-        flags: IS_COMPONENTS_V2 | (typeof flags === 'number' ? flags : 0),
+        flags: addFlag(flags, IS_COMPONENTS_V2),
         components: list,
     };
 }

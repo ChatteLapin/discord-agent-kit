@@ -583,3 +583,85 @@ describe('lifecycle', () => {
     assert.ok(hooked && destroyed);
   });
 });
+
+describe('review fixes', () => {
+  test('describeDiscordError redacts thrown strings too', () => {
+    assert.equal(k.describeDiscordError('https://discord.com/api/webhooks/1/SECRET').message, 'https://discord.com/api/webhooks/1/[token]');
+  });
+
+  test('fenced pieces stay within the limit even with a long language name', () => {
+    const body = ['```averyverylonglang', ...Array.from({ length: 40 }, (_, i) => `line ${i} ${'x'.repeat(20)}`), '```'].join('\n');
+    for (const p of k.splitForDiscord(body, { limit: 120, fences: true })) assert.ok(p.length <= 120, `${p.length}`);
+  });
+
+  test('word breaks never exceed the limit when the space falls right at it', () => {
+    for (const p of k.splitForDiscord('aaaaaaaaaa bbbbbbbbbb', { limit: 10, wordBreak: true })) assert.ok(p.length <= 10, JSON.stringify(p));
+  });
+
+  test('clip never leaves half an emoji', () => {
+    assert.equal(k.clip('😀😀', 2), '…');
+    assert.equal(k.clip('😀😀', 3), '😀…');
+  });
+
+  test('text displays are clipped to 4000', () => {
+    assert.equal((k.text('x'.repeat(5000)).content as string).length, 4000);
+  });
+
+  test('flags given as arrays or BitFields are kept', () => {
+    assert.deepEqual(k.addFlag(['Ephemeral'], 4096), ['Ephemeral', 4096]);
+    assert.equal(k.addFlag({ bitfield: 64 }, 4096), 64 | 4096);
+    assert.equal(k.addFlag(undefined, 4096), 4096);
+    assert.ok(k.hasFlag({ bitfield: 64 | 32768 }, 32768));
+    const p = k.v2Payload([], { flags: k.SUPPRESS_NOTIFICATIONS }) as unknown as { flags: number };
+    assert.equal(p.flags, k.SUPPRESS_NOTIFICATIONS | k.IS_COMPONENTS_V2);
+  });
+
+  test('an explicit undefined allowedMentions does not turn pings on', async () => {
+    let body: Record<string, unknown> = {};
+    const user = { send: async (b: Record<string, unknown>) => { body = b; return {} as Message; } };
+    await k.sendDM(user, { content: 'x', allowedMentions: undefined });
+    assert.deepEqual(body.allowedMentions, k.NO_MENTIONS);
+  });
+
+  test('handleComponent edits ephemeral messages through the interaction, and V2 messages with a container', async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const row = { type: 1, components: [] };
+    const mk = (flags: number) => ({
+      message: { flags: { bitfield: flags }, components: [{ type: 17, components: [] }, row], async edit(b: Record<string, unknown>) { calls.push(['message', b]); } },
+      async deferUpdate() {},
+      async editReply(b: Record<string, unknown>) { calls.push(['interaction', b]); },
+    });
+    await k.handleComponent(mk(k.EPHEMERAL) as never, { run: async () => ({ text: 'ok' }), errorText: 'e' });
+    assert.deepEqual(calls.map(c => c[0]), ['interaction', 'interaction']);
+    calls.length = 0;
+    await k.handleComponent(mk(k.IS_COMPONENTS_V2) as never, { run: async () => ({ text: 'ok', components: 'keep' }), errorText: 'e' });
+    const last = calls.at(-1)![1] as { flags: number; components: Array<{ toJSON?(): unknown }>; content?: string };
+    assert.equal(last.flags, k.IS_COMPONENTS_V2);
+    assert.equal(last.content, undefined);
+    assert.deepEqual(last.components[0]!.toJSON!(), { type: 17, components: [{ type: 10, content: 'ok' }] });
+    assert.equal(last.components[1], row);
+  });
+
+  test('installLifecycle gives up on a stuck shutdown and redacts by default', async (t) => {
+    let destroyed = false;
+    const client = { on: () => undefined, destroy: async () => { destroyed = true; } };
+    const logs: string[] = [];
+    const remove = k.installLifecycle(client, {
+      signals: ['SIGUSR2'], exit: false, shutdownTimeoutMs: 20,
+      onShutdown: () => new Promise(() => undefined),
+      log: (_m, _e, kind) => logs.push(kind),
+    });
+    process.emit('SIGUSR2', 'SIGUSR2');
+    await new Promise(r => setTimeout(r, 60));
+    remove();
+    assert.deepEqual(logs, ['shutdown-hook-failed']);
+    assert.ok(destroyed);
+    const printed: unknown[] = [];
+    t.mock.method(console, 'error', (...a: unknown[]) => { printed.push(...a); });
+    const handlers = new Map<string, (e: unknown) => void>();
+    const remove2 = k.installLifecycle({ on: (e: string, h: (e: unknown) => void) => handlers.set(e, h), destroy: () => undefined }, { signals: [], catchUnhandledRejections: false });
+    handlers.get('error')!(Object.assign(new Error('x'), { url: 'https://discord.com/api/v10/webhooks/1/SECRET/messages' }));
+    remove2();
+    assert.ok(!JSON.stringify(printed).includes('SECRET'));
+  });
+});

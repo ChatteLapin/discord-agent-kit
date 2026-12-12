@@ -1,4 +1,4 @@
-import { SUPPRESS_NOTIFICATIONS } from './components.js';
+import { SUPPRESS_NOTIFICATIONS, addFlag, withMentions } from './components.js';
 import { hasDiscordCode, DiscordErrorCode, discordErrorCode } from './errors.js';
 import { NO_MENTIONS, mentionOnly } from './mentions.js';
 import { splitForDiscord } from './text.js';
@@ -70,13 +70,10 @@ export async function fetchSendableChannel(client, channelId) {
 export async function sendTo(client, channelId, payload, opts = {}) {
     try {
         const channel = await fetchSendableChannel(client, channelId);
-        const body = typeof payload === 'string' ? { content: payload } : { ...payload };
-        if (body.allowedMentions === undefined)
-            body.allowedMentions = opts.mentionUsers ? mentionOnly(opts.mentionUsers) : NO_MENTIONS;
-        if (opts.silent) {
-            const flags = typeof body.flags === 'number' ? body.flags : 0;
-            body.flags = flags | SUPPRESS_NOTIFICATIONS;
-        }
+        let body = typeof payload === 'string' ? { content: payload } : { ...payload };
+        body = withMentions(body, opts.mentionUsers ? mentionOnly(opts.mentionUsers) : NO_MENTIONS);
+        if (opts.silent)
+            body.flags = addFlag(body.flags, SUPPRESS_NOTIFICATIONS);
         return await channel.send(body);
     }
     catch (err) {
@@ -88,7 +85,7 @@ export async function sendTo(client, channelId, payload, opts = {}) {
 export async function sendDM(user, payload) {
     try {
         const body = typeof payload === 'string' ? { content: payload } : payload;
-        return { ok: true, message: await user.send({ allowedMentions: NO_MENTIONS, ...body }) };
+        return { ok: true, message: await user.send(withMentions(body, NO_MENTIONS)) };
     }
     catch (error) {
         const code = discordErrorCode(error);
@@ -128,7 +125,7 @@ export async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
         return null;
     try {
         const body = typeof replyPayload === 'string' ? { content: replyPayload } : replyPayload;
-        await message.reply({ allowedMentions: NO_MENTIONS, ...body });
+        await message.reply(withMentions(body, NO_MENTIONS));
         return 'reply';
     }
     catch (err) {

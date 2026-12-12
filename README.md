@@ -107,7 +107,7 @@ Limits: 2000 characters per message, 20000 in total by default (`--max-chars` up
 
 `@chattelapin/discord-agent-kit/bot` collects the small things discord.js bots keep rewriting. They were extracted from two bots in daily use. discord.js 14 is a peer dependency, imported for types only.
 
-Defaults lean safe: **nothing pings anyone unless you opt in** (LLM output containing `@everyone` stays quiet), sending helpers return `null`/`false` instead of throwing when a notification fails, and values are clipped to Discord's limits so a long label never fails a request.
+Defaults lean safe: **nothing pings anyone unless you opt in** (LLM output containing `@everyone` stays quiet), sending helpers return `null`/`false` instead of throwing when a notification fails, and labels, option texts, modal fields and Text Displays are clipped to Discord's limits (custom IDs and select values are checked instead, since clipping them could make two collide). A Components V2 message still has a 4000-character total for its texts: split long output with `splitForDiscord`.
 
 ```ts
 import { startProgress, replyInChunks, downloadAttachment, IMAGES } from '@chattelapin/discord-agent-kit/bot';

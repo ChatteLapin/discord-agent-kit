@@ -1,4 +1,4 @@
-import { EPHEMERAL } from './components.js';
+import { EPHEMERAL, IS_COMPONENTS_V2, addFlag, hasFlag, textContainer, withMentions } from './components.js';
 import { DiscordErrorCode, hasDiscordCode } from './errors.js';
 import { NO_MENTIONS } from './mentions.js';
 import { DISCORD_LIMITS as L, clip } from './text.js';
@@ -28,15 +28,14 @@ export function parseCustomId(id, prefix) {
  * Answer an interaction whatever state it is in: reply, or follow up when it was already
  * replied to or deferred. Ephemeral by default, mentions off. Never throws: returns false when
  * Discord refused (an expired interaction, say).
+ *
+ * Note: after a public deferReply(), Discord uses the first follow-up to replace the "thinking…" message,
+ * and its visibility was fixed by the defer — that answer is public even with ephemeral set.
  */
 export async function replySafely(interaction, payload, opts = {}) {
-    const body = typeof payload === 'string' ? { content: payload } : { ...payload };
-    if (body.allowedMentions === undefined)
-        body.allowedMentions = NO_MENTIONS;
-    if (opts.ephemeral ?? true) {
-        const flags = typeof body.flags === 'number' ? body.flags : 0;
-        body.flags = flags | EPHEMERAL;
-    }
+    const body = withMentions(typeof payload === 'string' ? { content: payload } : { ...payload }, NO_MENTIONS);
+    if (opts.ephemeral ?? true)
+        body.flags = addFlag(body.flags, EPHEMERAL);
     try {
         if (interaction.replied || interaction.deferred)
             await interaction.followUp(body);
@@ -101,18 +100,33 @@ export function createInteractionRouter(opts) {
     };
 }
 /**
- * Handle a button or select menu on one of the bot's own messages, robustly:
+ * Handle a button or select menu on one of the bot's messages, robustly:
  * acknowledge it (a refusal is tolerated), remove the components and show busyText, run the work,
  * then show the result. On failure, show errorText and put the original components back.
  *
  * Results are shown by editing the bot's message directly rather than through the interaction token,
- * so they appear even when Discord refused the acknowledgement or the token expired.
- * Preventing double work (pressing again after a failure) is up to run().
+ * so they appear even when Discord refused the acknowledgement or the token expired. Ephemeral messages
+ * cannot be edited that way, so for them the interaction (editReply) is used.
+ * On a Components V2 message, texts are shown in a container and `components: 'keep'` keeps the original
+ * action rows below it. Preventing double work (pressing again after a failure) is up to run().
  */
 export async function handleComponent(interaction, opts) {
     const message = interaction.message;
     const original = message.components;
-    const edit = (content, components) => message.edit({ content: clip(content, L.content), components, allowedMentions: NO_MENTIONS });
+    const ephemeral = hasFlag(message.flags, EPHEMERAL);
+    const isV2 = hasFlag(message.flags, IS_COMPONENTS_V2);
+    const originalRows = original.filter(c => (c.type ?? c.data?.type) === 1);
+    const send = (body) => ephemeral
+        ? interaction.editReply(body)
+        : message.edit(body);
+    /** components: rows to show, or 'original' to restore the message's own components. */
+    const edit = (content, components) => {
+        if (!isV2) {
+            return send({ content: clip(content, L.content), components: components === 'original' ? original : components, allowedMentions: NO_MENTIONS });
+        }
+        const rows = components === 'original' ? originalRows : components;
+        return send({ flags: IS_COMPONENTS_V2, components: [textContainer(content), ...rows], allowedMentions: NO_MENTIONS });
+    };
     const t0 = Date.now();
     try {
         await interaction.deferUpdate();
@@ -125,13 +139,13 @@ export async function handleComponent(interaction, opts) {
         await edit(opts.busyText ?? '⏳ Working…', []);
         const result = await opts.run();
         const c = result.components ?? 'clear';
-        await edit(result.text, c === 'keep' ? original : c === 'clear' ? [] : c);
+        await edit(result.text, c === 'keep' ? 'original' : c === 'clear' ? [] : c);
         return 'done';
     }
     catch (err) {
         opts.onError?.(err);
         const t = typeof opts.errorText === 'function' ? opts.errorText(err) : opts.errorText;
-        await edit(t, original).catch(() => undefined);
+        await edit(t, 'original').catch(() => undefined);
         return 'failed';
     }
 }

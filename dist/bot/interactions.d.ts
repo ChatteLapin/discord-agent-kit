@@ -17,6 +17,9 @@ type Repliable = {
  * Answer an interaction whatever state it is in: reply, or follow up when it was already
  * replied to or deferred. Ephemeral by default, mentions off. Never throws: returns false when
  * Discord refused (an expired interaction, say).
+ *
+ * Note: after a public deferReply(), Discord uses the first follow-up to replace the "thinking…" message,
+ * and its visibility was fixed by the defer — that answer is public even with ephemeral set.
  */
 export declare function replySafely(interaction: Repliable, payload: string | InteractionReplyOptions, opts?: {
     ephemeral?: boolean;
@@ -31,7 +34,10 @@ export interface RouterOptions {
     autocomplete?: Record<string, Handler<Interaction>>;
     /** Context menu commands by name. */
     contextMenus?: Record<string, Handler<Interaction>>;
-    /** Buttons by custom ID prefix (the longest matching prefix wins). */
+    /**
+     * Buttons by custom ID prefix (the longest matching prefix wins). Prefixes match as written:
+     * include the separator ("poll:") so "poll" does not also catch "poll_admin:…".
+     */
     buttons?: Record<string, Handler<MessageComponentInteraction>>;
     /** Select menus by custom ID prefix. */
     selects?: Record<string, Handler<MessageComponentInteraction>>;
@@ -70,13 +76,15 @@ export interface HandleComponentOptions {
     onError?: (err: unknown) => void;
 }
 /**
- * Handle a button or select menu on one of the bot's own messages, robustly:
+ * Handle a button or select menu on one of the bot's messages, robustly:
  * acknowledge it (a refusal is tolerated), remove the components and show busyText, run the work,
  * then show the result. On failure, show errorText and put the original components back.
  *
  * Results are shown by editing the bot's message directly rather than through the interaction token,
- * so they appear even when Discord refused the acknowledgement or the token expired.
- * Preventing double work (pressing again after a failure) is up to run().
+ * so they appear even when Discord refused the acknowledgement or the token expired. Ephemeral messages
+ * cannot be edited that way, so for them the interaction (editReply) is used.
+ * On a Components V2 message, texts are shown in a container and `components: 'keep'` keeps the original
+ * action rows below it. Preventing double work (pressing again after a failure) is up to run().
  */
 export declare function handleComponent(interaction: MessageComponentInteraction, opts: HandleComponentOptions): Promise<'done' | 'failed'>;
 export interface ModalField {
