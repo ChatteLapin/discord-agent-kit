@@ -1,0 +1,212 @@
+import { IS_COMPONENTS_V2, textContainer, withMentions } from './components.js';
+import { NO_MENTIONS } from './mentions.js';
+import { reactSafely, removeOwnReaction } from './reactions.js';
+/**
+ * Reply to `message` immediately, then update that reply as the work goes on.
+ *
+ * ```ts
+ * const p = await startProgress(message, { text: 'Reading the image…' });
+ * try {
+ *   await p.update('Retrying…');
+ *   await p.done({ content: 'Done', files: [chart] }, { fallbackText: 'Done (chart unavailable)' });
+ * } catch (err) {
+ *   await p.fail('Could not read the image.');
+ * }
+ * ```
+ */
+export async function startProgress(message, opts) {
+    const reaction = opts.reaction === undefined ? '⏳' : opts.reaction;
+    const failReaction = opts.failReaction === undefined ? '❌' : opts.failReaction;
+    const successReaction = opts.successReaction ?? null;
+    const mentions = opts.allowedMentions ?? NO_MENTIONS;
+    const v2Mode = opts.componentsV2 === true;
+    // A message sent with Components V2 must stay V2 on every edit; plain content is not allowed then.
+    const textBody = (t) => v2Mode
+        ? { flags: IS_COMPONENTS_V2, components: [textContainer(t)], allowedMentions: mentions }
+        : { content: t, allowedMentions: mentions };
+    if (reaction)
+        await reactSafely(message, reaction);
+    const reply = await message.reply(textBody(opts.text));
+    let finished = false;
+    const edit = async (body) => {
+        try {
+            await reply.edit(body);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    };
+    const finish = async () => {
+        if (reaction)
+            await removeOwnReaction(message, reaction);
+    };
+    return {
+        reply,
+        get finished() {
+            return finished;
+        },
+        async update(t) {
+            if (finished)
+                return false;
+            return edit(textBody(t));
+        },
+        async done(result, doneOpts) {
+            if (finished)
+                return false;
+            finished = true; // set first, so a late update() cannot overwrite the result
+            const body = typeof result === 'string' ? textBody(result) : withMentions(result, mentions);
+            let ok = await edit(body);
+            if (!ok && doneOpts?.fallbackText !== undefined)
+                ok = await edit(textBody(doneOpts.fallbackText));
+            await finish();
+            if (successReaction)
+                await reactSafely(message, successReaction);
+            return ok;
+        },
+        async fail(t) {
+            if (finished)
+                return false;
+            finished = true;
+            const ok = await edit(textBody(t));
+            await finish();
+            if (failReaction)
+                await reactSafely(message, failReaction);
+            return ok;
+        },
+        mark(emoji) {
+            return reactSafely(message, emoji);
+        },
+    };
+}
+const DEFAULT_ICONS = { todo: '⬜', doing: '⏳', done: '✅', fail: '⚠️', skip: '➖' };
+/**
+ * A heading and a list of steps, rendered to one message as they change:
+ *
+ *     Reading your records…
+ *     ✅ Check the account (1 s)
+ *     ⏳ Read characters (12 / 40)
+ *     ⬜ Draw the chart
+ *
+ * `render` does the drawing (`reply.edit`, `interaction.editReply`, …). Changes closer together than
+ * minIntervalMs are drawn once. A failed render is reported to onRenderError and does not stop the work.
+ */
+export function createSteps(title, labels, render, opts = {}) {
+    const now = opts.now ?? Date.now;
+    const gap = opts.minIntervalMs ?? 1200;
+    const icons = { ...DEFAULT_ICONS, ...opts.icons };
+    const formatDuration = opts.formatDuration === undefined ? (ms) => `${Math.round(ms / 1000)} s` : opts.formatDuration;
+    const steps = labels.map(label => ({ label, state: 'todo' }));
+    let head = title;
+    let lastAt = -Infinity;
+    let timer = null;
+    let inflight = Promise.resolve();
+    let dirty = false;
+    let closed = false;
+    const line = (s) => {
+        const time = formatDuration && s.ms !== undefined && s.ms >= 1000 && s.state !== 'todo' ? formatDuration(s.ms) : '';
+        const extra = [s.note, time].filter(Boolean).join(', ');
+        return `${icons[s.state]} ${s.label}${extra ? ` (${extra})` : ''}`;
+    };
+    const text = () => [head, ...steps.map(line)].join('\n');
+    const draw = () => {
+        if (closed)
+            return inflight;
+        dirty = false;
+        lastAt = now();
+        const body = text();
+        inflight = inflight.then(() => render(body)).catch(err => opts.onRenderError?.(err));
+        return inflight;
+    };
+    const schedule = () => {
+        if (closed)
+            return;
+        dirty = true;
+        if (timer)
+            return;
+        const wait = lastAt + gap - now();
+        if (wait <= 0) {
+            void draw();
+            return;
+        }
+        timer = setTimeout(() => {
+            timer = null;
+            if (dirty)
+                void draw();
+        }, wait);
+    };
+    const at = (i) => steps[i] ?? null;
+    const end = (s, state, note) => {
+        s.state = state;
+        if (note !== undefined)
+            s.note = note;
+        if (s.startedAt !== undefined && state !== 'skip')
+            s.ms = now() - s.startedAt;
+    };
+    return {
+        start(i, note) {
+            const s = at(i);
+            if (!s)
+                return;
+            steps.forEach((o, k) => {
+                if (k !== i && o.state === 'doing')
+                    end(o, 'done');
+            });
+            s.state = 'doing';
+            s.startedAt = now();
+            s.note = note;
+            schedule();
+        },
+        note(i, note) {
+            const s = at(i);
+            if (!s)
+                return;
+            s.note = note;
+            schedule();
+        },
+        done(i, note) {
+            const s = at(i);
+            if (!s)
+                return;
+            end(s, 'done', note);
+            schedule();
+        },
+        fail(i, note) {
+            const s = at(i);
+            if (!s)
+                return;
+            end(s, 'fail', note);
+            schedule();
+        },
+        skip(i, note) {
+            const s = at(i);
+            if (!s)
+                return;
+            end(s, 'skip', note);
+            schedule();
+        },
+        title(t) {
+            head = t;
+            schedule();
+        },
+        text,
+        async flush() {
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            if (dirty)
+                await draw();
+            else
+                await inflight;
+        },
+        async close() {
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            closed = true;
+            await inflight;
+        },
+    };
+}

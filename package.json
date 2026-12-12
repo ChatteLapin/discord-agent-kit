@@ -1,6 +1,6 @@
 {
   "name": "@chattelapin/discord-agent-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), plus small discord.js bot helpers.",
   "license": "MIT",
   "author": "ChatteLapin",
@@ -23,6 +23,10 @@
     "./bot": {
       "types": "./dist/bot/index.d.ts",
       "default": "./dist/bot/index.js"
+    },
+    "./util": {
+      "types": "./dist/bot/util.d.ts",
+      "default": "./dist/bot/util.js"
     }
   },
   "files": [
