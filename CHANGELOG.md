@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-13
+
+- bot: `startProgress` `done()` / `fail()` take `overflow: 'reply'`: a text result longer than one message is split, the first piece goes into the progress reply and the rest follow as replies. A failed continuation stops and is reported to `onOverflowError`; the call still returns true, so a retry cannot post the result twice.
+- bot: `NO_MENTIONS_EXCEPT_REPLY`, and `mentionOnly(ids, { repliedUser: true })`, for "no pings in the text, but keep the reply notification".
+- bot: `replyQuietly(message, payload, { onError })` replies without throwing and returns the reply or null.
+- bot: `describeDownloadFailure(result)` turns a failed download (or a `pickAttachments` rejection) into a short reason for logs.
+- util: `errorMessage` is now in `/util` as well (still exported from `/bot`).
+- util: `createBusyKeys()` refuses work while the same key is being handled (unlike `createKeyedQueue`, which waits). Optional `maxHoldMs` frees a key held by a task that never settles.
+- util: `writeFileAtomic(path, data)` writes through a temporary file and rename, with mode 600 (directories 700) by default.
+- util: `readJsonFile(path, { empty, validate, onCorrupt })` reads a state file: missing gives `empty()`, a corrupt one throws `JsonFileError`, or gives `empty()`, optionally after moving the file aside.
+- docs: CONTRIBUTING's scope is "useful to bots in general", not "used by more than one bot today", with a small surface.
+
 ## 0.3.2 — 2026-12-12
 
 - bot: `startProgress` takes its reaction back off when the first reply fails (the message no longer looks busy forever), then throws as before.

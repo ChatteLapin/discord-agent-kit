@@ -1,5 +1,6 @@
 /** Showing that work is under way: a reply that is updated, and a step list. */
 import type { Message, MessageEditOptions, MessageReplyOptions } from 'discord.js';
+import { type SplitOptions } from './text.js';
 export interface ProgressOptions {
     /** First text shown in the reply, e.g. "Reading the image…". */
     text: string;
@@ -14,7 +15,22 @@ export interface ProgressOptions {
     /** Mention settings for the reply and its edits. Default: nobody is pinged. */
     allowedMentions?: MessageReplyOptions['allowedMentions'];
 }
-export interface DoneOptions {
+export interface OverflowOptions {
+    /**
+     * For text results longer than one message: "reply" splits the text, puts the first piece in the progress
+     * reply and sends the rest as replies to it. The continuation replies ping nobody, whatever allowedMentions says
+     * (a mention in the first piece is not repeated). Default: no splitting (an overlong edit fails and returns false).
+     */
+    overflow?: 'reply';
+    /** How the text is split when overflow is "reply". Default: splitForDiscord's defaults. */
+    split?: SplitOptions;
+    /**
+     * Called when a continuation piece could not be sent. No further pieces are sent and the call still
+     * returns true (the progress reply itself was updated), so retrying cannot post the result twice.
+     */
+    onOverflowError?: (err: unknown) => void;
+}
+export interface DoneOptions extends OverflowOptions {
     /**
      * Plain text to fall back to when the full result cannot be applied
      * (for example, an edit with attachments or components is rejected).
@@ -31,7 +47,7 @@ export interface Progress {
     /** Replace the reply with the result (text or full edit options) and remove the working reaction. */
     done(result: string | MessageEditOptions, opts?: DoneOptions): Promise<boolean>;
     /** Replace the reply with a failure notice, remove the working reaction and add the failure reaction. */
-    fail(text: string): Promise<boolean>;
+    fail(text: string, opts?: OverflowOptions): Promise<boolean>;
     /** Add a reaction to the original message at any time, even after finishing (errors ignored). */
     mark(emoji: string): Promise<boolean>;
 }

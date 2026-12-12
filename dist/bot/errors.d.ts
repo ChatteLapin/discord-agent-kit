@@ -25,5 +25,3 @@ export interface DiscordErrorInfo {
 }
 /** A short, log-safe description of an error (tokens in URLs are removed). */
 export declare function describeDiscordError(err: unknown): DiscordErrorInfo;
-/** `err.message` for an Error, otherwise `String(err)`. */
-export declare function errorMessage(err: unknown): string;

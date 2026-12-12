@@ -77,3 +77,11 @@ export declare const DISCORD_CDN_HOSTS: readonly ["cdn.discordapp.com", "media.d
  * Redirects are not followed.
  */
 export declare function downloadAttachment(att: AttachmentLike | string, opts: DownloadOptions): Promise<DownloadResult>;
+/** A failed download, or an attachment rejected by pickAttachments. */
+export type AttachmentFailure = Exclude<DownloadResult, {
+    ok: true;
+}> | {
+    reason: 'type' | 'size' | 'count';
+};
+/** A short English description of why an attachment was not downloaded or was rejected, for logs. */
+export declare function describeDownloadFailure(failure: AttachmentFailure): string;

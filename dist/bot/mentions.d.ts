@@ -4,8 +4,21 @@ export declare const NO_MENTIONS: {
     parse: never[];
     repliedUser: boolean;
 };
-/** Ping only these users (and nobody else, not even the replied author). */
-export declare function mentionOnly(userIds: readonly string[]): {
+/**
+ * Mentions in the text are off, but the author of the replied message still gets the reply notification
+ * (Discord's usual reply behaviour).
+ */
+export declare const NO_MENTIONS_EXCEPT_REPLY: {
+    parse: never[];
+    repliedUser: boolean;
+};
+/**
+ * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * unless `repliedUser: true` is passed.
+ */
+export declare function mentionOnly(userIds: readonly string[], opts?: {
+    repliedUser?: boolean;
+}): {
     parse: never[];
     users: string[];
     repliedUser: boolean;

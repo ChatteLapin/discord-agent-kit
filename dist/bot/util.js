@@ -1,5 +1,15 @@
-/** Small utilities bots keep rewriting: rate limits, per-key queues and reading secret files. */
+/**
+ * Small utilities bots keep rewriting, with no Discord dependency: rate limits, per-key queues and
+ * busy keys, error messages, reading secret files, and writing and reading small state files.
+ */
+import { randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+/** `err.message` for an Error, otherwise `String(err)`. */
+export function errorMessage(err) {
+    return err instanceof Error ? err.message : String(err);
+}
 /** A sliding-window rate limiter per key (a user ID, say). */
 export function createRateLimiter(opts) {
     const now = opts.now ?? Date.now;
@@ -58,6 +68,61 @@ export function createKeyedQueue() {
         },
     };
 }
+/**
+ * Refuse work while the same key is already being handled (a button pressed twice, say).
+ * Unlike createKeyedQueue, the second caller does not wait: it is told the key is busy.
+ *
+ * ```ts
+ * const busy = createBusyKeys();
+ * const r = await busy.run(`approve:${id}`, () => approve(id));
+ * if (!r.ran) await replySafely(interaction, 'Already in progress.');
+ * ```
+ */
+export function createBusyKeys(opts = {}) {
+    const now = opts.now ?? Date.now;
+    const held = new Map();
+    const current = (key) => {
+        const h = held.get(key);
+        if (h && opts.maxHoldMs !== undefined && now() - h.since >= opts.maxHoldMs) {
+            held.delete(key);
+            return undefined;
+        }
+        return h;
+    };
+    const tryAcquire = (key) => {
+        if (current(key))
+            return null;
+        const token = { since: now() };
+        held.set(key, token);
+        // Only remove our own hold: after maxHoldMs another caller may hold the key.
+        return () => {
+            if (held.get(key) === token)
+                held.delete(key);
+        };
+    };
+    return {
+        tryAcquire,
+        async run(key, task) {
+            const release = tryAcquire(key);
+            if (!release)
+                return { ran: false };
+            try {
+                return { ran: true, value: await task() };
+            }
+            finally {
+                release();
+            }
+        },
+        has(key) {
+            return current(key) !== undefined;
+        },
+        get size() {
+            for (const key of [...held.keys()])
+                current(key);
+            return held.size;
+        },
+    };
+}
 /** Why a secret file was not read. The message names the path, never the contents. */
 export class SecretFileError extends Error {
     code;
@@ -99,4 +164,99 @@ export function readSecretFile(path, opts = {}) {
     if (!secret)
         throw new SecretFileError('EMPTY', path, `secret file is empty: ${path}`);
     return secret;
+}
+/**
+ * Replace a file all at once: write a temporary file next to it, flush it, then rename it over the target.
+ * Readers see either the old or the new contents, never half a file. The temporary file is removed on failure.
+ * If `path` is a symbolic link, the link itself is replaced by a regular file (the link target is not written).
+ */
+export async function writeFileAtomic(path, data, opts = {}) {
+    const mode = opts.mode ?? 0o600;
+    const fsync = opts.fsync ?? true;
+    const dir = dirname(path);
+    await mkdir(dir, { recursive: true, mode: opts.dirMode ?? 0o700 });
+    const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+    let fh;
+    try {
+        fh = await open(tmp, 'wx', mode);
+        await fh.writeFile(data);
+        if (fsync)
+            await fh.sync();
+        await fh.close();
+        fh = undefined;
+        // open() applies the umask; set the exact mode asked for.
+        if (process.platform !== 'win32')
+            await chmod(tmp, mode);
+        await rename(tmp, path);
+    }
+    catch (err) {
+        await fh?.close().catch(() => undefined);
+        await rm(tmp, { force: true }).catch(() => undefined);
+        throw err;
+    }
+    if (fsync && process.platform !== 'win32') {
+        // Make the rename itself durable. Not every file system allows this; the data is already written.
+        try {
+            const d = await open(dir, 'r');
+            try {
+                await d.sync();
+            }
+            finally {
+                await d.close();
+            }
+        }
+        catch {
+            // ignore
+        }
+    }
+}
+/** A JSON file that could not be parsed or did not pass validation. */
+export class JsonFileError extends Error {
+    code = 'CORRUPT';
+    path;
+    constructor(path, message, options) {
+        super(message, options);
+        this.name = 'JsonFileError';
+        this.path = path;
+    }
+}
+/**
+ * Read a small JSON state file. A missing file gives `empty()`. Other read errors (permissions, say) are thrown
+ * as they are; only parse and validation failures follow `onCorrupt`.
+ */
+export async function readJsonFile(path, opts) {
+    let text;
+    try {
+        text = await readFile(path, 'utf8');
+    }
+    catch (err) {
+        if (err.code === 'ENOENT')
+            return opts.empty();
+        throw err;
+    }
+    let error;
+    try {
+        const value = JSON.parse(text);
+        if (!opts.validate || opts.validate(value))
+            return value;
+        error = new JsonFileError(path, `JSON file failed validation: ${path}`);
+    }
+    catch (err) {
+        error = new JsonFileError(path, `JSON file cannot be parsed: ${path}`, { cause: err });
+    }
+    const policy = opts.onCorrupt ?? 'throw';
+    if (policy === 'throw')
+        throw error;
+    let movedTo;
+    if (policy === 'quarantine') {
+        movedTo = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
+        await rename(path, movedTo);
+    }
+    try {
+        opts.onCorruptFile?.({ path, movedTo, error });
+    }
+    catch {
+        // a failing logger does not change the result
+    }
+    return opts.empty();
 }

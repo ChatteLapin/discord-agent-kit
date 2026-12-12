@@ -110,14 +110,14 @@ Limits: 2000 characters per message, 20000 in total by default (`--max-chars` up
 Defaults lean safe: **nothing pings anyone unless you opt in** (LLM output containing `@everyone` stays quiet), sending helpers return `null`/`false` instead of throwing when a notification fails, and labels, option texts, modal fields and Text Displays are clipped to Discord's limits (custom IDs and select values are checked instead, since clipping them could make two collide). A Components V2 message still has a 4000-character total for its texts: split long output with `splitForDiscord`.
 
 ```ts
-import { startProgress, replyInChunks, downloadAttachment, IMAGES } from '@chattelapin/discord-agent-kit/bot';
+import { startProgress, replyInChunks, downloadAttachment, describeDownloadFailure, IMAGES } from '@chattelapin/discord-agent-kit/bot';
 
 client.on('messageCreate', async message => {
   const image = message.attachments.find(a => IMAGES.test(a.contentType ?? ''));
   if (!image) return;
   const p = await startProgress(message, { text: 'Reading the image…', successReaction: '✅' }); // reacts ⏳, replies at once
   const file = await downloadAttachment(image, { maxBytes: 10 * 1024 * 1024, accept: IMAGES });
-  if (!file.ok) return void p.fail(`Could not download the image (${file.reason}).`); // removes ⏳, adds ❌
+  if (!file.ok) return void p.fail(`Could not download the image (${describeDownloadFailure(file)}).`); // removes ⏳, adds ❌
   const answer = await askModel(file.data, notice => p.update(notice));
   await p.done('Done — details below.');
   await replyInChunks(message, answer, { fences: true }); // long text, code blocks kept intact
@@ -127,15 +127,18 @@ client.on('messageCreate', async message => {
 | Area | Helpers |
 | --- | --- |
 | Text | `DISCORD_LIMITS`, `clip` (emoji-safe), `splitForDiscord` (line breaks, optional word breaks and code fences) |
-| Mentions | `NO_MENTIONS`, `mentionOnly(ids)`, `mentionUser(id, fallback)`, `displayNameOf(message \| interaction)`, `snowflakeToDate`, `dateToSnowflake` |
-| Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `keepTyping` |
-| Progress | `startProgress` (reply now → update → result or failure, with reactions), `createSteps` (a throttled step list: ⬜ ⏳ ✅) |
+| Mentions | `NO_MENTIONS`, `NO_MENTIONS_EXCEPT_REPLY` (keeps the reply notification), `mentionOnly(ids, { repliedUser? })`, `mentionUser(id, fallback)`, `displayNameOf(message \| interaction)`, `snowflakeToDate`, `dateToSnowflake` |
+| Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `replyQuietly` (never throws, returns the reply or null), `keepTyping` |
+| Progress | `startProgress` (reply now → update → result or failure, with reactions; `overflow: 'reply'` sends long results as continuation replies), `createSteps` (a throttled step list: ⬜ ⏳ ✅) |
 | Components | JSON builders: `container`, `text`, `section`, `thumbnail`, `gallery`, `separator`, `button`, `select`, `actionRow`, `buttonRows`, `v2Payload` (typed, no casts) |
 | Interactions | `createInteractionRouter` (commands by name, components by custom ID prefix, ephemeral error reply), `replySafely`, `handleComponent` (busy → result, restore buttons on failure, tolerates refused acknowledgements), `promptModal`, `customId`/`parseCustomId`, `registerCommands`, `EVERYWHERE` |
-| Attachments | `pickAttachments` (type/size/count), `downloadAttachment` (Discord CDN only by default, size cap while streaming, timeout, never throws) |
+| Attachments | `pickAttachments` (type/size/count), `downloadAttachment` (Discord CDN only by default, size cap while streaming, timeout, never throws), `describeDownloadFailure` (a short reason for logs) |
 | History | `iterateMessages` (paging back or forward), `fetchConversation` (recent messages plus the replied message's context, for LLMs) |
 | Errors | `DiscordErrorCode`, `hasDiscordCode`, `describeDiscordError` (webhook and interaction tokens removed from URLs) |
-| Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue`, `readSecretFile` (refuses token files looser than 600) |
+| Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue` (waits), `createBusyKeys` (refuses while busy: double clicks) |
+| Files | `readSecretFile` (refuses token files looser than 600), `writeFileAtomic` (temp file + rename, 600 by default), `readJsonFile` (missing → empty; corrupt → throw, empty or quarantine) |
+
+The parts with no Discord dependency (`createRateLimiter`, `createKeyedQueue`, `createBusyKeys`, `errorMessage`, the file helpers) are also available from `@chattelapin/discord-agent-kit/util`, for code outside the bot layer.
 
 Every function has a doc comment; your editor shows them.
 
@@ -168,7 +171,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.3.2
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.4.0
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.

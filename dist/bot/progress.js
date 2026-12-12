@@ -1,6 +1,7 @@
 import { IS_COMPONENTS_V2, textContainer, withMentions } from './components.js';
 import { NO_MENTIONS } from './mentions.js';
 import { reactSafely, removeOwnReaction } from './reactions.js';
+import { splitForDiscord } from './text.js';
 /**
  * Reply to `message` immediately, then update that reply as the work goes on.
  *
@@ -46,6 +47,32 @@ export async function startProgress(message, opts) {
             return false;
         }
     };
+    // Text into the progress reply, with the rest as replies when overflow is "reply". True when the reply was updated.
+    const editText = async (t, o) => {
+        if (o?.overflow !== 'reply')
+            return edit(textBody(t));
+        const parts = splitForDiscord(t, o.split);
+        if (parts.length <= 1)
+            return edit(textBody(t));
+        // If the first piece did not go in, sending the rest would leave a result without its start.
+        if (!(await edit(textBody(parts[0]))))
+            return false;
+        for (const part of parts.slice(1)) {
+            try {
+                await reply.reply({ ...textBody(part), allowedMentions: NO_MENTIONS });
+            }
+            catch (err) {
+                try {
+                    o.onOverflowError?.(err);
+                }
+                catch {
+                    // ignore a failing logger
+                }
+                break;
+            }
+        }
+        return true;
+    };
     const finish = async () => {
         if (reaction)
             await removeOwnReaction(message, reaction);
@@ -64,20 +91,19 @@ export async function startProgress(message, opts) {
             if (finished)
                 return false;
             finished = true; // set first, so a late update() cannot overwrite the result
-            const body = typeof result === 'string' ? textBody(result) : withMentions(result, mentions);
-            let ok = await edit(body);
+            let ok = typeof result === 'string' ? await editText(result, doneOpts) : await edit(withMentions(result, mentions));
             if (!ok && doneOpts?.fallbackText !== undefined)
-                ok = await edit(textBody(doneOpts.fallbackText));
+                ok = await editText(doneOpts.fallbackText, doneOpts);
             await finish();
             if (successReaction)
                 await reactSafely(message, successReaction);
             return ok;
         },
-        async fail(t) {
+        async fail(t, failOpts) {
             if (finished)
                 return false;
             finished = true;
-            const ok = await edit(textBody(t));
+            const ok = await editText(t, failOpts);
             await finish();
             if (failReaction)
                 await reactSafely(message, failReaction);

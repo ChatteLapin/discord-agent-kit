@@ -134,6 +134,25 @@ export async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
     }
 }
 /**
+ * Reply to a message without throwing: returns the reply, or null when it could not be sent.
+ * Mentions set in the payload win over `opts.allowedMentions`.
+ */
+export async function replyQuietly(message, payload, opts = {}) {
+    try {
+        const body = typeof payload === 'string' ? { content: payload } : payload;
+        return await message.reply(withMentions(body, opts.allowedMentions ?? NO_MENTIONS));
+    }
+    catch (err) {
+        try {
+            opts.onError?.(err);
+        }
+        catch {
+            // the logger failed: still never throw
+        }
+        return null;
+    }
+}
+/**
  * Keep "Bot is typing…" visible until the returned stop function is called.
  * Discord shows it for about 10 seconds per call, so it is sent again every 8 seconds; it stops by itself after maxMs.
  */

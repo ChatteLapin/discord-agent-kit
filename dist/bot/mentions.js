@@ -1,9 +1,17 @@
 /** Mentions, snowflakes and display names. */
 /** Mentions off: nobody is pinged (users, roles, @everyone, or the author of the replied message). */
 export const NO_MENTIONS = { parse: [], repliedUser: false };
-/** Ping only these users (and nobody else, not even the replied author). */
-export function mentionOnly(userIds) {
-    return { parse: [], users: userIds.filter(isSnowflake), repliedUser: false };
+/**
+ * Mentions in the text are off, but the author of the replied message still gets the reply notification
+ * (Discord's usual reply behaviour).
+ */
+export const NO_MENTIONS_EXCEPT_REPLY = { parse: [], repliedUser: true };
+/**
+ * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * unless `repliedUser: true` is passed.
+ */
+export function mentionOnly(userIds, opts = {}) {
+    return { parse: [], users: userIds.filter(isSnowflake), repliedUser: opts.repliedUser === true };
 }
 /** Discord IDs are 17 to 20 digit numbers. */
 export function isSnowflake(id) {

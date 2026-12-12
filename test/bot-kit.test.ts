@@ -686,3 +686,112 @@ describe('readSecretFile', async () => {
     assert.throws(() => readSecretFile(join(dir, 'nope')), (e: InstanceType<typeof SecretFileError>) => e.code === 'NOT_FOUND');
   });
 });
+
+describe('v0.4.0 additions', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, statSync, readdirSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const util = await import('../src/bot/util.js');
+  const dir = mkdtempSync(join(tmpdir(), 'dak-v040-'));
+
+  test('errorMessage is exported from /util and /bot', () => {
+    assert.equal(util.errorMessage(new Error('boom')), 'boom');
+    assert.equal(util.errorMessage(42), '42');
+    assert.equal(k.errorMessage, util.errorMessage);
+  });
+
+  test('describeDownloadFailure', () => {
+    assert.equal(k.describeDownloadFailure({ ok: false, reason: 'http', status: 404 }), 'HTTP 404');
+    assert.equal(k.describeDownloadFailure({ ok: false, reason: 'unsupported', contentType: 'image/heic' }), 'unsupported type image/heic');
+    assert.equal(k.describeDownloadFailure({ ok: false, reason: 'timeout' }), 'timed out');
+    assert.equal(k.describeDownloadFailure({ reason: 'count' }), 'too many attachments');
+  });
+
+  test('mentions: keep only the reply ping', () => {
+    assert.deepEqual(k.NO_MENTIONS_EXCEPT_REPLY, { parse: [], repliedUser: true });
+    assert.equal(k.mentionOnly(['123456789012345678']).repliedUser, false);
+    assert.equal(k.mentionOnly(['123456789012345678'], { repliedUser: true }).repliedUser, true);
+  });
+
+  test('replyQuietly returns the reply or null, mentions off by default', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const ok = { reply: async (o: Record<string, unknown>) => { sent.push(o); return 'msg' as unknown as Message; } };
+    assert.equal(await k.replyQuietly(ok, 'hi'), 'msg');
+    assert.deepEqual(sent[0], { content: 'hi', allowedMentions: k.NO_MENTIONS });
+    await k.replyQuietly(ok, 'hi', { allowedMentions: k.NO_MENTIONS_EXCEPT_REPLY });
+    assert.deepEqual(sent[1]!.allowedMentions, k.NO_MENTIONS_EXCEPT_REPLY);
+    const errs: unknown[] = [];
+    const bad = { reply: async () => { throw new Error('nope'); } };
+    assert.equal(await k.replyQuietly(bad, 'hi', { onError: e => errs.push(e) }), null);
+    assert.equal(errs.length, 1);
+    assert.equal(await k.replyQuietly(bad, 'hi', { onError: () => { throw new Error('logger'); } }), null);
+  });
+
+  test('createBusyKeys refuses a busy key and releases after the task, also on throw', async () => {
+    const busy = util.createBusyKeys();
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const first = busy.run('a', async () => { await gate; return 1; });
+    assert.equal(busy.has('a'), true);
+    assert.deepEqual(await busy.run('a', async () => 2), { ran: false });
+    assert.deepEqual(await busy.run('b', async () => 3), { ran: true, value: 3 });
+    release();
+    assert.deepEqual(await first, { ran: true, value: 1 });
+    assert.equal(busy.size, 0);
+    await assert.rejects(busy.run('a', async () => { throw new Error('x'); }), /x/);
+    assert.equal(busy.has('a'), false);
+  });
+
+  test('createBusyKeys: maxHoldMs frees a stuck key; a stale release does not free the new holder', () => {
+    let t = 0;
+    const busy = util.createBusyKeys({ maxHoldMs: 100, now: () => t });
+    const r1 = busy.tryAcquire('k')!;
+    assert.equal(busy.tryAcquire('k'), null);
+    t = 100;
+    const r2 = busy.tryAcquire('k');
+    assert.ok(r2);
+    r1(); // stale: must not release r2's hold
+    assert.equal(busy.has('k'), true);
+    r2!();
+    r2!();
+    assert.equal(busy.has('k'), false);
+  });
+
+  test('writeFileAtomic writes with 600, creates the directory with 700 and leaves no temp file', async () => {
+    const target = join(dir, 'sub', 'state.json');
+    await util.writeFileAtomic(target, '{"a":1}');
+    await util.writeFileAtomic(target, '{"a":2}');
+    assert.equal(readFileSync(target, 'utf8'), '{"a":2}');
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(target).mode & 0o777, 0o600);
+      assert.equal(statSync(join(dir, 'sub')).mode & 0o777, 0o700);
+    }
+    assert.deepEqual(readdirSync(join(dir, 'sub')), ['state.json']);
+  });
+
+  test('writeFileAtomic removes the temp file when the rename fails', async () => {
+    const target = join(dir, 'isdir');
+    (await import('node:fs')).mkdirSync(join(target, 'child'), { recursive: true }); // rename over a non-empty dir fails
+    await assert.rejects(util.writeFileAtomic(target, 'x'));
+    assert.deepEqual(readdirSync(dir).filter(n => n.endsWith('.tmp')), []);
+  });
+
+  test('readJsonFile: missing, valid, corrupt (throw / empty / quarantine)', async () => {
+    const empty = () => ({ items: [] as number[] });
+    assert.deepEqual(await util.readJsonFile(join(dir, 'none.json'), { empty }), { items: [] });
+    const good = join(dir, 'good.json');
+    writeFileSync(good, '{"items":[1]}');
+    assert.deepEqual(await util.readJsonFile(good, { empty }), { items: [1] });
+    const bad = join(dir, 'bad.json');
+    writeFileSync(bad, '{"items":');
+    await assert.rejects(util.readJsonFile(bad, { empty }), (e: InstanceType<typeof util.JsonFileError>) => e.code === 'CORRUPT');
+    assert.deepEqual(await util.readJsonFile(bad, { empty, onCorrupt: 'empty' }), { items: [] });
+    assert.ok(existsSync(bad));
+    const seen: Array<{ movedTo?: string }> = [];
+    assert.deepEqual(await util.readJsonFile(bad, { empty, onCorrupt: 'quarantine', onCorruptFile: i => seen.push(i) }), { items: [] });
+    assert.equal(existsSync(bad), false);
+    assert.ok(seen[0]!.movedTo && existsSync(seen[0]!.movedTo));
+    writeFileSync(good, '[1,2]');
+    await assert.rejects(util.readJsonFile(good, { empty, validate: v => typeof v === 'object' && v !== null && !Array.isArray(v) }));
+  });
+});

@@ -3,6 +3,7 @@ import type { Message, MessageEditOptions, MessageReplyOptions } from 'discord.j
 import { IS_COMPONENTS_V2, textContainer, withMentions } from './components.js';
 import { NO_MENTIONS } from './mentions.js';
 import { reactSafely, removeOwnReaction } from './reactions.js';
+import { splitForDiscord, type SplitOptions } from './text.js';
 
 export interface ProgressOptions {
   /** First text shown in the reply, e.g. "Reading the image…". */
@@ -19,7 +20,23 @@ export interface ProgressOptions {
   allowedMentions?: MessageReplyOptions['allowedMentions'];
 }
 
-export interface DoneOptions {
+export interface OverflowOptions {
+  /**
+   * For text results longer than one message: "reply" splits the text, puts the first piece in the progress
+   * reply and sends the rest as replies to it. The continuation replies ping nobody, whatever allowedMentions says
+   * (a mention in the first piece is not repeated). Default: no splitting (an overlong edit fails and returns false).
+   */
+  overflow?: 'reply';
+  /** How the text is split when overflow is "reply". Default: splitForDiscord's defaults. */
+  split?: SplitOptions;
+  /**
+   * Called when a continuation piece could not be sent. No further pieces are sent and the call still
+   * returns true (the progress reply itself was updated), so retrying cannot post the result twice.
+   */
+  onOverflowError?: (err: unknown) => void;
+}
+
+export interface DoneOptions extends OverflowOptions {
   /**
    * Plain text to fall back to when the full result cannot be applied
    * (for example, an edit with attachments or components is rejected).
@@ -37,7 +54,7 @@ export interface Progress {
   /** Replace the reply with the result (text or full edit options) and remove the working reaction. */
   done(result: string | MessageEditOptions, opts?: DoneOptions): Promise<boolean>;
   /** Replace the reply with a failure notice, remove the working reaction and add the failure reaction. */
-  fail(text: string): Promise<boolean>;
+  fail(text: string, opts?: OverflowOptions): Promise<boolean>;
   /** Add a reaction to the original message at any time, even after finishing (errors ignored). */
   mark(emoji: string): Promise<boolean>;
 }
@@ -87,6 +104,27 @@ export async function startProgress(message: Message, opts: ProgressOptions): Pr
       return false;
     }
   };
+  // Text into the progress reply, with the rest as replies when overflow is "reply". True when the reply was updated.
+  const editText = async (t: string, o?: OverflowOptions): Promise<boolean> => {
+    if (o?.overflow !== 'reply') return edit(textBody(t));
+    const parts = splitForDiscord(t, o.split);
+    if (parts.length <= 1) return edit(textBody(t));
+    // If the first piece did not go in, sending the rest would leave a result without its start.
+    if (!(await edit(textBody(parts[0]!)))) return false;
+    for (const part of parts.slice(1)) {
+      try {
+        await reply.reply({ ...textBody(part), allowedMentions: NO_MENTIONS } as MessageReplyOptions);
+      } catch (err) {
+        try {
+          o.onOverflowError?.(err);
+        } catch {
+          // ignore a failing logger
+        }
+        break;
+      }
+    }
+    return true;
+  };
   const finish = async (): Promise<void> => {
     if (reaction) await removeOwnReaction(message, reaction);
   };
@@ -103,17 +141,16 @@ export async function startProgress(message: Message, opts: ProgressOptions): Pr
     async done(result, doneOpts) {
       if (finished) return false;
       finished = true; // set first, so a late update() cannot overwrite the result
-      const body = typeof result === 'string' ? textBody(result) : withMentions(result, mentions);
-      let ok = await edit(body);
-      if (!ok && doneOpts?.fallbackText !== undefined) ok = await edit(textBody(doneOpts.fallbackText));
+      let ok = typeof result === 'string' ? await editText(result, doneOpts) : await edit(withMentions(result, mentions));
+      if (!ok && doneOpts?.fallbackText !== undefined) ok = await editText(doneOpts.fallbackText, doneOpts);
       await finish();
       if (successReaction) await reactSafely(message, successReaction);
       return ok;
     },
-    async fail(t) {
+    async fail(t, failOpts) {
       if (finished) return false;
       finished = true;
-      const ok = await edit(textBody(t));
+      const ok = await editText(t, failOpts);
       await finish();
       if (failReaction) await reactSafely(message, failReaction);
       return ok;

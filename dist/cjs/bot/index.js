@@ -21,13 +21,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
  * - mentions: NO_MENTIONS, mentionOnly, mentionUser, snowflakes, displayNameOf
  * - errors: DiscordErrorCode, hasDiscordCode, describeDiscordError (token-safe)
  * - components: JSON builders for Components V2 and action rows, v2Payload
- * - send: replyInChunks, sendInChunks, sendTo, sendDM, dmOrReply, keepTyping
+ * - send: replyInChunks, sendInChunks, sendTo, sendDM, dmOrReply, replyQuietly, keepTyping
  * - reactions: removeOwnReaction, reactSafely, hasOwnReaction, resolvePartials
  * - progress: startProgress (reply now, update, then result), createSteps (step list)
  * - interactions: customId, replySafely, createInteractionRouter, handleComponent, promptModal, registerCommands
- * - attachments: pickAttachments, downloadAttachment (size/type/time limits)
+ * - attachments: pickAttachments, downloadAttachment (size/type/time limits), describeDownloadFailure
  * - history: iterateMessages, fetchConversation
- * - util: createRateLimiter, createKeyedQueue
+ * - util: createRateLimiter, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic, readJsonFile
  * - lifecycle: installLifecycle (error listeners, clean shutdown)
  *
  * Messages never ping anyone unless the caller opts in.
