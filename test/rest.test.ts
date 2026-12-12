@@ -148,6 +148,18 @@ describe('messages', () => {
     assert.equal(p2.message_reference, undefined);
   });
 
+  test('editMessage with files replaces the attachments (multipart PATCH)', async () => {
+    const f = fakeFetch([{ status: 200, body: { id: '2' } }]);
+    const rest = createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep });
+    await editMessage(rest, '1', '2', { content: 'new', allowed_mentions: { parse: [] } },
+      { files: [{ name: 'b.png', data: new Uint8Array([1]), contentType: 'image/png' }] });
+    assert.equal(f.calls[0]!.method, 'PATCH');
+    const form = f.calls[0]!.body as FormData;
+    assert.ok(form instanceof FormData);
+    assert.deepEqual(JSON.parse(form.get('payload_json') as string).attachments, [{ id: 0, filename: 'b.png' }]);
+    assert.equal((form.get('files[0]') as Blob).type, 'image/png');
+  });
+
   test('openDM', async () => {
     const f = fakeFetch([{ status: 200, body: { id: '55' } }]);
     assert.equal(await openDM(createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep }), '7'), '55');

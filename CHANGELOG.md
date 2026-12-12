@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-12
+
+- rest: `editMessage` takes `files` (a multipart PATCH; the message's attachments are replaced by them).
+- util: `readSecretFile` reads a token or key file, refusing one looser than 600 or empty; `SecretFileError` never contains the secret.
+- docs: install as a devDependency when your app is bundled (esbuild and the like), so production machines need no install.
+
 ## 0.3.0 — 2026-12-12
 
 - package: CommonJS build alongside ESM. `exports` has `import` and `require` conditions (with types for each), and `typesVersions` lets TypeScript projects on `"moduleResolution": "node"` (node10) find the types. The `discord-read` CLI stays ESM.
