@@ -24,6 +24,8 @@ jobs:
       # dist/ is committed so that `npm install github:ChatteLapin/discord-agent-kit#<tag>` works without a build step.
       # Make sure it matches the sources.
       - run: npm run build
+      # CommonJS consumers: require() and TypeScript with node10 / node16 resolution
+      - run: npm run test:cjs
       - name: dist/ matches the sources
         run: |
           if [ -n "$(git status --porcelain -- dist)" ]; then
