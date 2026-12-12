@@ -7,7 +7,8 @@ discord-agent-kit grows from real bots: when a bot keeps rewriting something tha
 - **Generic only.** No product names, game or business rules, server or channel IDs, or fixed user-facing wording in a particular language. Text a user sees is passed in as an argument (with an English default where one is needed).
 - **Needed by more than one bot,** or by almost every bot (sending long text safely, handling a component press robustly, downloading an attachment with limits…).
 - **Safe by default.** Nothing pings anyone unless the caller opts in. A function documented as "never throws" really never throws. Values are clipped or checked against Discord's limits. Downloads are restricted (https, host allowlist, size cap while streaming, timeout). Tokens never reach logs.
-- **No runtime dependencies.** `src/bot` imports discord.js for types only (`import type`); `src/reader` imports nothing but Node built-ins. A test checks both.
+- **ESM and CommonJS.** Code must compile both ways: no top-level `await` or `import.meta` outside `src/reader/cli.ts`.
+- **No runtime dependencies.** `src/bot` imports discord.js for types only (`import type`); `src/reader` and `src/rest` import nothing but Node built-ins (and, for `src/rest`, the plain-data parts of `src/bot`). Tests check this.
 
 ## Proposing an API
 
@@ -23,7 +24,7 @@ If you already worked around it in your bot, say so and link nothing private: de
 
 - One topic per pull request. Add tests (`node:test`, no network: use fakes like the ones in `test/`).
 - For anything that takes discord.js objects, add a line to `test/types-usage.ts` showing a real object being passed without casts.
-- Run `npm run type-check`, `npm test` and `npm run build`, and commit `dist/` (installs from a tag use it as is; CI checks it matches).
+- Run `npm run type-check`, `npm test`, `npm run build` and `npm run test:cjs` (CommonJS consumers), and commit `dist/` (installs from a tag use it as is; CI checks it matches).
 - Update `CHANGELOG.md` under "Unreleased".
 - Doc comments on every exported function; README's table if you add a new area.
 

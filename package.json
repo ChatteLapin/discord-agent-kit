@@ -1,6 +1,6 @@
 {
   "name": "@chattelapin/discord-agent-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), plus small discord.js bot helpers.",
   "license": "MIT",
   "author": "ChatteLapin",
@@ -17,16 +17,44 @@
   },
   "exports": {
     "./reader": {
-      "types": "./dist/reader/index.d.ts",
-      "default": "./dist/reader/index.js"
+      "import": {
+        "types": "./dist/reader/index.d.ts",
+        "default": "./dist/reader/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/reader/index.d.ts",
+        "default": "./dist/cjs/reader/index.js"
+      }
     },
     "./bot": {
-      "types": "./dist/bot/index.d.ts",
-      "default": "./dist/bot/index.js"
+      "import": {
+        "types": "./dist/bot/index.d.ts",
+        "default": "./dist/bot/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/bot/index.d.ts",
+        "default": "./dist/cjs/bot/index.js"
+      }
+    },
+    "./rest": {
+      "import": {
+        "types": "./dist/rest/index.d.ts",
+        "default": "./dist/rest/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/rest/index.d.ts",
+        "default": "./dist/cjs/rest/index.js"
+      }
     },
     "./util": {
-      "types": "./dist/bot/util.d.ts",
-      "default": "./dist/bot/util.js"
+      "import": {
+        "types": "./dist/bot/util.d.ts",
+        "default": "./dist/bot/util.js"
+      },
+      "require": {
+        "types": "./dist/cjs/bot/util.d.ts",
+        "default": "./dist/cjs/bot/util.js"
+      }
     }
   },
   "files": [
@@ -38,9 +66,10 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/reader/cli.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type: 'commonjs'}))\" && chmod +x dist/reader/cli.js",
     "type-check": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "test:cjs": "node test/cjs/run.cjs"
   },
   "peerDependencies": {
     "discord.js": "^14.16.0"
@@ -55,5 +84,21 @@
     "discord.js": "^14.28.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
+  },
+  "typesVersions": {
+    "*": {
+      "reader": [
+        "dist/cjs/reader/index.d.ts"
+      ],
+      "bot": [
+        "dist/cjs/bot/index.d.ts"
+      ],
+      "rest": [
+        "dist/cjs/rest/index.d.ts"
+      ],
+      "util": [
+        "dist/cjs/bot/util.d.ts"
+      ]
+    }
   }
 }
