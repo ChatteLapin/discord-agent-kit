@@ -155,3 +155,17 @@ describe("port-specific behaviour", () => {
     assert.equal(dr.replaceMarkup("<t:99999999999999999999>", {}), "<t:99999999999999999999>");
   });
 });
+
+test("the CLI stops quietly when the output pipe closes early", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "dr-epipe-"));
+  const cfg = join(dir, "channels.json");
+  writeFileSync(cfg, JSON.stringify({ guilds: { g: "111111111111111111" }, channels: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`alias${i}`, { guild: "g", id: "222222222222222222", purpose: "x".repeat(50) }])) }));
+  const cli = new URL("../src/reader/cli.ts", import.meta.url).pathname;
+  const r = spawnSync("sh", ["-c", `node --import tsx "${cli}" list | head -1`], { env: { ...process.env, DISCORD_READ_CONFIG: cfg }, encoding: "utf8" });
+  assert.equal(r.stderr.includes("EPIPE"), false, r.stderr);
+  assert.equal(r.stdout.split("\n").filter(Boolean).length, 1);
+});

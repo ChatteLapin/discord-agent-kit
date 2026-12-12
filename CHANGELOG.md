@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased
+
+- reader: stop quietly when the output pipe closes early (`discord-read x | head`) instead of crashing with EPIPE.
+
+## 0.2.0 — 2026-12-12
+
+- bot: helpers extracted from two production bots — text (limits, clip, split with fences and word breaks), mentions and snowflakes, Discord error helpers with token redaction, Components V2 and action row builders, sending (chunks, channels by ID, DMs, typing), reactions, progress replies and step lists, interactions (router, safe replies, component handling, modals, command registration), attachments (pick, limited download), history paging, rate limiter, per-key queue, process lifecycle.
+- package: `./util` entry point for the parts that are not about Discord.
+
+## 0.1.0 — 2026-12-12
+
+- reader: `discord-read`, a read-only, allowlisted Discord reader for AI agents (TypeScript port of an internal tool).
+- bot: startProgress, removeOwnReaction, splitForDiscord, replyInChunks, Components V2 helpers.
