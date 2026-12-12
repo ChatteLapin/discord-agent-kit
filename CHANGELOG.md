@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- rest: new `./rest` entry point for Discord over plain HTTP without a gateway connection or discord.js — a REST client (rate limits, retries, timeout, token-free errors), messages and chunked sending, webhooks, and HTTP interactions (Ed25519 signature check, response bodies, follow-ups).
 - reader: stop quietly when the output pipe closes early (`discord-read x | head`) instead of crashing with EPIPE.
 
 ## 0.2.0 — 2026-12-12

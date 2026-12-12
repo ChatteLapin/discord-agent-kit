@@ -139,6 +139,30 @@ client.on('messageCreate', async message => {
 
 Every function has a doc comment; your editor shows them.
 
+## Without a gateway connection (`/rest`)
+
+For services that only send, or receive interactions over HTTP, there is no need for discord.js or a
+gateway connection. `@chattelapin/discord-agent-kit/rest` uses `fetch` and Node's `crypto` only.
+
+```ts
+import { createDiscordRest, createMessage, executeWebhook, verifyInteractionRequest, messageResponse } from '@chattelapin/discord-agent-kit/rest';
+import { textContainer, v2Payload } from '@chattelapin/discord-agent-kit/bot'; // the builders are plain JSON
+
+const rest = createDiscordRest({ token: process.env.BOT_TOKEN });
+await createMessage(rest, channelId, 'Backup finished');            // nobody is pinged unless you allow it
+await executeWebhook(rest, process.env.WEBHOOK_URL!, 'Deployed', { threadId });
+
+// Interactions Endpoint URL: answer 401 when the signature does not match
+if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], req.headers['x-signature-timestamp'], rawBody)) { /* 401 */ }
+```
+
+| Area | Exports |
+|---|---|
+| Client | `createDiscordRest` (waits out short 429s, retries 5xx and network errors, timeout), `DiscordHTTPError` (status, Discord `code`, URL without tokens) |
+| Messages | `createMessage`, `editMessage`, `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
+| Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`), `parseWebhookUrl` |
+| HTTP interactions | `verifyInteractionRequest` (Ed25519, timestamp age), `interactionPublicKey`, `messageResponse`, `deferResponse`, `editOriginalResponse`, `followUp`, `InteractionType`, `InteractionResponseType` |
+
 ## Using the bot helpers in a project
 
 Install a release from its tarball (lock files then need neither git nor SSH):
