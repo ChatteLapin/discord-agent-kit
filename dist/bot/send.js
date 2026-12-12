@@ -18,6 +18,7 @@ async function sendPieces(first, rest, content, opts) {
                 catch (err) {
                     if (!opts.retryWithoutFiles)
                         throw err;
+                    opts.onFilesRejected?.(err);
                 }
             }
             sent.push(await first(body));
@@ -45,12 +46,21 @@ export async function sendInChunks(channel, content, opts = {}) {
     const send = (b) => channel.send(b);
     return sendPieces(send, send, content, o);
 }
-/** Fetch a channel the bot can post in, or throw. */
+/** Thrown when a channel exists (or was not found) but the bot cannot post in it. `code` is "NOT_SENDABLE". */
+export class NotSendableChannelError extends Error {
+    channelId;
+    code = 'NOT_SENDABLE';
+    constructor(channelId) {
+        super(`channel ${channelId} is not a channel the bot can send to`);
+        this.channelId = channelId;
+        this.name = 'NotSendableChannelError';
+    }
+}
+/** Fetch a channel the bot can post in. Throws NotSendableChannelError, or the fetch error (unknown channel, network). */
 export async function fetchSendableChannel(client, channelId) {
     const channel = await client.channels.fetch(channelId);
-    if (!channel || !('isSendable' in channel) || !channel.isSendable()) {
-        throw new Error(`channel ${channelId} is not a channel the bot can send to`);
-    }
+    if (!channel || !('isSendable' in channel) || !channel.isSendable())
+        throw new NotSendableChannelError(channelId);
     return channel;
 }
 /**
@@ -85,7 +95,7 @@ export async function sendDM(user, payload) {
         return code === undefined ? { ok: false, error } : { ok: false, code, error };
     }
 }
-/** DM several users by ID. Returns how many DMs were delivered. */
+/** DM several users by ID, one after another. Never throws. */
 export async function dmUsers(client, userIds, payload) {
     let sent = 0;
     const failed = [];
@@ -96,30 +106,33 @@ export async function dmUsers(client, userIds, payload) {
             if (r.ok)
                 sent++;
             else
-                failed.push(id);
+                failed.push(r.code === undefined ? { id, error: r.error } : { id, code: r.code, error: r.error });
         }
-        catch {
-            failed.push(id);
+        catch (error) {
+            const code = discordErrorCode(error);
+            failed.push(code === undefined ? { id, error } : { id, code, error });
         }
     }
     return { sent, total: userIds.length, failed };
 }
 /**
- * DM the author of a message; when DMs are closed (50007), reply in the channel instead.
- * Returns where it went, or null when both failed.
+ * DM the author of a message; when that fails (by default only because DMs are closed), reply in the channel instead.
+ * Returns where it went, or null when it could not be delivered.
  */
-export async function dmOrReply(message, dmPayload, replyPayload) {
+export async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
     const r = await sendDM(message.author, dmPayload);
     if (r.ok)
         return 'dm';
-    if (!hasDiscordCode(r.error, DiscordErrorCode.CannotSendMessagesToThisUser))
+    opts.onDmError?.(r.error, r.code);
+    if ((opts.fallbackOn ?? 'closed') === 'closed' && !hasDiscordCode(r.error, DiscordErrorCode.CannotSendMessagesToThisUser))
         return null;
     try {
         const body = typeof replyPayload === 'string' ? { content: replyPayload } : replyPayload;
         await message.reply({ allowedMentions: NO_MENTIONS, ...body });
         return 'reply';
     }
-    catch {
+    catch (err) {
+        opts.onReplyError?.(err);
         return null;
     }
 }

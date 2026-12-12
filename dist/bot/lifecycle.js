@@ -5,10 +5,10 @@
  * Returns a function that removes the process listeners.
  */
 export function installLifecycle(client, opts = {}) {
-    const log = opts.log ?? ((m, e) => console.error(m, e ?? ''));
-    client.on('error', err => log('discord client error', err));
-    client.on('shardError', err => log('discord shard error', err));
-    const onRejection = (reason) => log('unhandled rejection', reason);
+    const log = opts.log ?? ((m, e) => console.error(m, e));
+    client.on('error', err => log('discord client error', err, 'client-error'));
+    client.on('shardError', err => log('discord shard error', err, 'shard-error'));
+    const onRejection = (reason) => log('unhandled rejection', reason, 'unhandled-rejection');
     if (opts.catchUnhandledRejections ?? true)
         process.on('unhandledRejection', onRejection);
     let stopping = false;
@@ -20,13 +20,13 @@ export function installLifecycle(client, opts = {}) {
             await opts.onShutdown?.();
         }
         catch (err) {
-            log(`shutdown hook failed (${signal})`, err);
+            log(`shutdown hook failed (${signal})`, err, 'shutdown-hook-failed');
         }
         try {
             await client.destroy();
         }
         catch (err) {
-            log('client.destroy failed', err);
+            log('client.destroy failed', err, 'destroy-failed');
         }
         if (opts.exit ?? true)
             process.exit(0);

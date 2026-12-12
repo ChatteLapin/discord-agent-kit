@@ -35,21 +35,33 @@ export const DISCORD_CDN_HOSTS = ['cdn.discordapp.com', 'media.discordapp.net'];
 export async function downloadAttachment(att, opts) {
     const a = typeof att === 'string' ? { url: att } : att;
     const hosts = opts.hosts === undefined ? DISCORD_CDN_HOSTS : opts.hosts;
-    let url;
-    try {
-        url = new URL(a.url);
-    }
-    catch {
+    const allowed = (u) => {
+        try {
+            const url = new URL(u);
+            return url.protocol === 'https:' && (hosts === null || hosts.includes(url.hostname)) ? url : null;
+        }
+        catch {
+            return null;
+        }
+    };
+    const first = allowed(a.url);
+    if (!first)
         return { ok: false, reason: 'host' };
-    }
-    if (url.protocol !== 'https:' || (hosts !== null && !hosts.includes(url.hostname)))
-        return { ok: false, reason: 'host' };
+    let url = first;
     if (typeof a.size === 'number' && a.size > opts.maxBytes)
         return { ok: false, reason: 'too_large' };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 15000);
     try {
-        const res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+        let res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+        for (let hop = 0; res.status >= 300 && res.status < 400 && hop < (opts.followRedirects ?? 0); hop++) {
+            const next = res.headers.get('location');
+            const target = next ? allowed(new URL(next, url).toString()) : null;
+            if (!target)
+                return { ok: false, reason: 'host' };
+            url = target;
+            res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+        }
         if (!res.ok)
             return { ok: false, reason: 'http', status: res.status };
         const raw = res.headers.get('content-type') || a.contentType || '';

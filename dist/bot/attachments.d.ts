@@ -39,6 +39,8 @@ export interface DownloadOptions {
     timeoutMs?: number;
     /** Only download from these hosts. Default: Discord's CDN hosts. Use null to allow any https host. */
     hosts?: readonly string[] | null;
+    /** Follow up to this many redirects, each checked against `hosts` and https. Default 0 (not followed). */
+    followRedirects?: number;
     /** fetch implementation, for tests. Default globalThis.fetch. */
     fetch?: typeof fetch;
 }

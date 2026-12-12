@@ -151,7 +151,9 @@ function fakeChat(opts: { rejectFilesOnce?: boolean } = {}) {
 describe('send', () => {
   test('replyInChunks: files on the first piece, retry without them, continue in the channel', async () => {
     const c = fakeChat({ rejectFilesOnce: true });
-    await k.replyInChunks(c.message, 'aaa\nbbb\nccc', { limit: 7, files: ['f'], retryWithoutFiles: true, continuation: 'send', silent: true });
+    const rejected: unknown[] = [];
+    await k.replyInChunks(c.message, 'aaa\nbbb\nccc', { limit: 7, files: ['f'], retryWithoutFiles: true, onFilesRejected: e => rejected.push(e), continuation: 'send', silent: true });
+    assert.equal(rejected.length, 1);
     assert.deepEqual(c.sent.map(s => [s.via, s.body.content, 'files' in s.body, s.body.flags]), [
       ['reply', 'aaa\nbbb', false, k.SUPPRESS_NOTIFICATIONS],
       ['send', 'ccc', false, k.SUPPRESS_NOTIFICATIONS],
@@ -185,6 +187,8 @@ describe('send', () => {
     const errors: unknown[] = [];
     assert.equal(await k.sendTo(client, '2', 'hello', { onError: e => errors.push(e) }), null);
     assert.equal(errors.length, 1);
+    assert.ok(errors[0] instanceof k.NotSendableChannelError);
+    assert.equal((errors[0] as k.NotSendableChannelError).code, 'NOT_SENDABLE');
   });
 
   test('dmOrReply falls back to a reply only when DMs are closed', async () => {
@@ -196,6 +200,9 @@ describe('send', () => {
     assert.equal(await k.dmOrReply(msg(50007), 'dm', 'reply'), 'reply');
     assert.equal(await k.dmOrReply(msg(50013), 'dm', 'reply'), null);
     assert.equal(replies.length, 1);
+    const codes: Array<number | undefined> = [];
+    assert.equal(await k.dmOrReply(msg(50013), 'dm', 'reply', { fallbackOn: 'any', onDmError: (_e, c) => codes.push(c) }), 'reply');
+    assert.deepEqual(codes, [50013]);
     const ok = { author: { send: async () => ({}) as Message }, reply: async () => ({}) as Message };
     assert.equal(await k.dmOrReply(ok, 'dm', 'reply'), 'dm');
   });
@@ -445,6 +452,19 @@ describe('attachments', () => {
     assert.ok(anyHost.ok);
   });
 
+  test('downloadAttachment follows redirects only when asked, and only to allowed hosts', async () => {
+    const hops: Record<string, () => Response> = {};
+    const routed = (async (u: URL) => hops[u.toString()]!()) as unknown as typeof fetch;
+    const redirect = (to: string) => () => new Response(null, { status: 302, headers: { location: to } });
+    hops['https://cdn.discordapp.com/a'] = redirect('/b');
+    hops['https://cdn.discordapp.com/b'] = () => new Response(new Uint8Array(3) as unknown as BodyInit, { status: 200 });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 10, fetch: routed }), { ok: false, reason: 'http', status: 302 });
+    const ok = await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 10, followRedirects: 2, fetch: routed });
+    assert.ok(ok.ok && ok.data.length === 3);
+    hops['https://cdn.discordapp.com/a'] = redirect('https://evil.example/x');
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 10, followRedirects: 2, fetch: routed }), { ok: false, reason: 'host' });
+  });
+
   test('downloadAttachment reports network failures and timeouts', async () => {
     const failing = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
     assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, fetch: failing }), { ok: false, reason: 'network', error: 'fetch failed' });
@@ -508,11 +528,13 @@ describe('util', () => {
     const rl = k.createRateLimiter({ max: 2, windowMs: 1000, minGapMs: 100, now: () => t });
     assert.deepEqual(rl.reserve('a'), { ok: true });
     t = 50;
-    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 50 });
+    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 50, retryAt: 100 });
     t = 200;
     assert.deepEqual(rl.reserve('a'), { ok: true });
     t = 400;
-    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 600 });
+    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 600, retryAt: 1000 });
+    assert.deepEqual(rl.reserve('a', 1000), { ok: true });
+    rl.refund('a');
     assert.deepEqual(rl.reserve('b'), { ok: true });
     rl.refund('a');
     assert.deepEqual(rl.reserve('a'), { ok: true });
@@ -552,12 +574,12 @@ describe('lifecycle', () => {
     const logs: string[] = [];
     const client = { on: (e: string, h: (...a: unknown[]) => void) => handlers.set(e, h), destroy: async () => { destroyed = true; } };
     let hooked = false;
-    const remove = k.installLifecycle(client, { log: m => logs.push(m), signals: ['SIGUSR2'], exit: false, onShutdown: () => { hooked = true; } });
+    const remove = k.installLifecycle(client, { log: (m, _e, kind) => logs.push(`${kind}: ${m}`), signals: ['SIGUSR2'], exit: false, onShutdown: () => { hooked = true; } });
     handlers.get('error')!(new Error('x'));
     process.emit('SIGUSR2', 'SIGUSR2');
     await new Promise(r => setTimeout(r, 0));
     remove();
-    assert.deepEqual(logs, ['discord client error']);
+    assert.deepEqual(logs, ['client-error: discord client error']);
     assert.ok(hooked && destroyed);
   });
 });

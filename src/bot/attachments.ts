@@ -58,6 +58,8 @@ export interface DownloadOptions {
   timeoutMs?: number;
   /** Only download from these hosts. Default: Discord's CDN hosts. Use null to allow any https host. */
   hosts?: readonly string[] | null;
+  /** Follow up to this many redirects, each checked against `hosts` and https. Default 0 (not followed). */
+  followRedirects?: number;
   /** fetch implementation, for tests. Default globalThis.fetch. */
   fetch?: typeof fetch;
 }
@@ -92,19 +94,30 @@ export const DISCORD_CDN_HOSTS = ['cdn.discordapp.com', 'media.discordapp.net'] 
 export async function downloadAttachment(att: AttachmentLike | string, opts: DownloadOptions): Promise<DownloadResult> {
   const a: AttachmentLike = typeof att === 'string' ? { url: att } : att;
   const hosts = opts.hosts === undefined ? DISCORD_CDN_HOSTS : opts.hosts;
-  let url: URL;
-  try {
-    url = new URL(a.url);
-  } catch {
-    return { ok: false, reason: 'host' };
-  }
-  if (url.protocol !== 'https:' || (hosts !== null && !hosts.includes(url.hostname))) return { ok: false, reason: 'host' };
+  const allowed = (u: string): URL | null => {
+    try {
+      const url = new URL(u);
+      return url.protocol === 'https:' && (hosts === null || hosts.includes(url.hostname)) ? url : null;
+    } catch {
+      return null;
+    }
+  };
+  const first = allowed(a.url);
+  if (!first) return { ok: false, reason: 'host' };
+  let url: URL = first;
   if (typeof a.size === 'number' && a.size > opts.maxBytes) return { ok: false, reason: 'too_large' };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 15000);
   try {
-    const res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+    let res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+    for (let hop = 0; res.status >= 300 && res.status < 400 && hop < (opts.followRedirects ?? 0); hop++) {
+      const next = res.headers.get('location');
+      const target: URL | null = next ? allowed(new URL(next, url).toString()) : null;
+      if (!target) return { ok: false, reason: 'host' };
+      url = target;
+      res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
+    }
     if (!res.ok) return { ok: false, reason: 'http', status: res.status };
     const raw = res.headers.get('content-type') || a.contentType || '';
     const ct = mediaType(raw);

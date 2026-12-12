@@ -15,11 +15,13 @@ export type Reservation = {
     ok: true;
 } | {
     ok: false;
-    retryAfterMs: number;
+    retryAfterMs: number; /** Absolute time (ms) when a retry can succeed. */
+    retryAt: number;
 };
 /** A sliding-window rate limiter per key (a user ID, say). */
 export declare function createRateLimiter(opts: RateLimiterOptions): {
-    reserve(key: string): Reservation;
+    /** Take one slot for `key`. `at` overrides the clock for this call (tests, replay). */
+    reserve(key: string, at?: number): Reservation;
     /** Give back the latest reservation (when the work did not happen after all). */
     refund(key: string): void;
     reset(key?: string): void;

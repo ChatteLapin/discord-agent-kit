@@ -5,9 +5,11 @@ interface ClientLike {
   destroy(): Promise<void> | void;
 }
 
+export type LifecycleEvent = 'client-error' | 'shard-error' | 'unhandled-rejection' | 'shutdown-hook-failed' | 'destroy-failed';
+
 export interface LifecycleOptions {
-  /** Where errors go. Default console.error. */
-  log?: (message: string, err?: unknown) => void;
+  /** Where errors go. Default console.error. `kind` tells the cases apart without parsing the message. */
+  log?: (message: string, err: unknown, kind: LifecycleEvent) => void;
   /** Signals that shut the bot down. Default SIGINT and SIGTERM. */
   signals?: NodeJS.Signals[];
   /** Run before the client is destroyed (flush queues, say). */
@@ -24,10 +26,10 @@ export interface LifecycleOptions {
  * Returns a function that removes the process listeners.
  */
 export function installLifecycle(client: ClientLike, opts: LifecycleOptions = {}): () => void {
-  const log = opts.log ?? ((m: string, e?: unknown) => console.error(m, e ?? ''));
-  client.on('error', err => log('discord client error', err));
-  client.on('shardError', err => log('discord shard error', err));
-  const onRejection = (reason: unknown) => log('unhandled rejection', reason);
+  const log = opts.log ?? ((m: string, e: unknown) => console.error(m, e));
+  client.on('error', err => log('discord client error', err, 'client-error'));
+  client.on('shardError', err => log('discord shard error', err, 'shard-error'));
+  const onRejection = (reason: unknown) => log('unhandled rejection', reason, 'unhandled-rejection');
   if (opts.catchUnhandledRejections ?? true) process.on('unhandledRejection', onRejection);
 
   let stopping = false;
@@ -37,12 +39,12 @@ export function installLifecycle(client: ClientLike, opts: LifecycleOptions = {}
     try {
       await opts.onShutdown?.();
     } catch (err) {
-      log(`shutdown hook failed (${signal})`, err);
+      log(`shutdown hook failed (${signal})`, err, 'shutdown-hook-failed');
     }
     try {
       await client.destroy();
     } catch (err) {
-      log('client.destroy failed', err);
+      log('client.destroy failed', err, 'destroy-failed');
     }
     if (opts.exit ?? true) process.exit(0);
   };

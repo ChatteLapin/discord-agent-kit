@@ -3,9 +3,10 @@ interface ClientLike {
     on(event: 'error' | 'shardError' | 'warn', listener: (...args: unknown[]) => void): unknown;
     destroy(): Promise<void> | void;
 }
+export type LifecycleEvent = 'client-error' | 'shard-error' | 'unhandled-rejection' | 'shutdown-hook-failed' | 'destroy-failed';
 export interface LifecycleOptions {
-    /** Where errors go. Default console.error. */
-    log?: (message: string, err?: unknown) => void;
+    /** Where errors go. Default console.error. `kind` tells the cases apart without parsing the message. */
+    log?: (message: string, err: unknown, kind: LifecycleEvent) => void;
     /** Signals that shut the bot down. Default SIGINT and SIGTERM. */
     signals?: NodeJS.Signals[];
     /** Run before the client is destroyed (flush queues, say). */

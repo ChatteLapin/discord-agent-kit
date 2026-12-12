@@ -5,17 +5,19 @@ export function createRateLimiter(opts) {
     const maxKeys = opts.maxKeys ?? 10000;
     const hits = new Map();
     return {
-        reserve(key) {
-            const t = now();
+        reserve(key, at) {
+            const t = at ?? now();
             const list = (hits.get(key) ?? []).filter(x => t - x < opts.windowMs);
             const last = list[list.length - 1];
             if (opts.minGapMs && last !== undefined && t - last < opts.minGapMs) {
                 hits.set(key, list);
-                return { ok: false, retryAfterMs: opts.minGapMs - (t - last) };
+                const wait = opts.minGapMs - (t - last);
+                return { ok: false, retryAfterMs: wait, retryAt: t + wait };
             }
             if (list.length >= opts.max) {
                 hits.set(key, list);
-                return { ok: false, retryAfterMs: opts.windowMs - (t - list[0]) };
+                const wait = opts.windowMs - (t - list[0]);
+                return { ok: false, retryAfterMs: wait, retryAt: t + wait };
             }
             list.push(t);
             hits.delete(key); // keep insertion order = recency
