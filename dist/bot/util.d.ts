@@ -1,4 +1,4 @@
-/** Small utilities bots keep rewriting: rate limits and per-key queues. */
+/** Small utilities bots keep rewriting: rate limits, per-key queues and reading secret files. */
 export interface RateLimiterOptions {
     /** At most this many reservations per key in the window. */
     max: number;
@@ -31,3 +31,20 @@ export declare function createKeyedQueue(): {
     run<T>(key: string, task: () => Promise<T>): Promise<T>;
     readonly size: number;
 };
+export type SecretFileErrorCode = 'NOT_FOUND' | 'LOOSE_PERMISSIONS' | 'UNREADABLE' | 'EMPTY';
+/** Why a secret file was not read. The message names the path, never the contents. */
+export declare class SecretFileError extends Error {
+    readonly code: SecretFileErrorCode;
+    readonly path: string;
+    constructor(code: SecretFileErrorCode, path: string, message: string);
+}
+export interface ReadSecretOptions {
+    /** Read even when group or others have any access. Default false. (Not checked on Windows.) */
+    allowLoosePermissions?: boolean;
+}
+/**
+ * Read a token or key from a file: refuse it when group or others can access it (looser than 600),
+ * strip surrounding whitespace, refuse an empty file. Throws SecretFileError; the error never contains
+ * the secret.
+ */
+export declare function readSecretFile(path: string, opts?: ReadSecretOptions): string;

@@ -19,10 +19,13 @@ function createMessage(rest, channelId, payload, opts = {}) {
     const p = typeof payload === 'string' ? { content: payload } : payload;
     return rest.post(`/channels/${channelId}/messages`, safe(p), opts.files ? { files: opts.files } : {});
 }
-/** PATCH /channels/{id}/messages/{id}. */
-function editMessage(rest, channelId, messageId, payload) {
+/**
+ * PATCH /channels/{id}/messages/{id}. With `files`, the message's attachments are replaced by those files
+ * (Discord keeps only the attachments listed in the edit). Without files, attachments are left alone.
+ */
+function editMessage(rest, channelId, messageId, payload, opts = {}) {
     const p = typeof payload === 'string' ? { content: payload } : payload;
-    return rest.patch(`/channels/${channelId}/messages/${messageId}`, safe(p));
+    return rest.patch(`/channels/${channelId}/messages/${messageId}`, safe(p), opts.files ? { files: opts.files } : {});
 }
 /** Split long text and send it as consecutive messages. Returns the created messages. */
 async function sendMessageChunks(rest, channelId, text, opts = {}) {

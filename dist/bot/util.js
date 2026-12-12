@@ -1,4 +1,5 @@
-/** Small utilities bots keep rewriting: rate limits and per-key queues. */
+/** Small utilities bots keep rewriting: rate limits, per-key queues and reading secret files. */
+import { readFileSync, statSync } from 'node:fs';
 /** A sliding-window rate limiter per key (a user ID, say). */
 export function createRateLimiter(opts) {
     const now = opts.now ?? Date.now;
@@ -56,4 +57,46 @@ export function createKeyedQueue() {
             return tails.size;
         },
     };
+}
+/** Why a secret file was not read. The message names the path, never the contents. */
+export class SecretFileError extends Error {
+    code;
+    path;
+    constructor(code, path, message) {
+        super(message);
+        this.name = 'SecretFileError';
+        this.code = code;
+        this.path = path;
+    }
+}
+/**
+ * Read a token or key from a file: refuse it when group or others can access it (looser than 600),
+ * strip surrounding whitespace, refuse an empty file. Throws SecretFileError; the error never contains
+ * the secret.
+ */
+export function readSecretFile(path, opts = {}) {
+    let mode;
+    try {
+        mode = statSync(path).mode;
+    }
+    catch (err) {
+        const code = err.code;
+        if (code === 'ENOENT')
+            throw new SecretFileError('NOT_FOUND', path, `secret file not found: ${path}`);
+        throw new SecretFileError('UNREADABLE', path, `cannot read the secret file: ${path}`);
+    }
+    if (!opts.allowLoosePermissions && process.platform !== 'win32' && (mode & 0o077) !== 0) {
+        throw new SecretFileError('LOOSE_PERMISSIONS', path, `secret file permissions are looser than 600 (${(mode & 0o777).toString(8)}): ${path} (fix with chmod 600)`);
+    }
+    let text;
+    try {
+        text = readFileSync(path, 'utf8');
+    }
+    catch {
+        throw new SecretFileError('UNREADABLE', path, `cannot read the secret file: ${path}`);
+    }
+    const secret = text.trim();
+    if (!secret)
+        throw new SecretFileError('EMPTY', path, `secret file is empty: ${path}`);
+    return secret;
 }

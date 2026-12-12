@@ -181,14 +181,14 @@ test('removeOwnReaction ignores a missing reaction and errors', async () => {
   await removeOwnReaction(f.message, '⏳');
 });
 
-test('bot helpers import discord.js for types only, and nothing else outside the folder', () => {
+test('bot helpers import discord.js for types only, and nothing else but Node built-ins', () => {
   const dir = new URL('../src/bot/', import.meta.url);
   for (const f of readdirSync(dir).filter(n => n.endsWith('.ts'))) {
     const src = readFileSync(new URL(f, dir), 'utf8');
     for (const m of src.matchAll(/^\s*(import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gms)) {
       const [whole, , spec] = m;
       if (spec === 'discord.js') assert.match(whole!, /^\s*import type /, `${f}: ${whole}`);
-      else assert.match(spec!, /^\.\/[a-z]+\.js$/, `${f}: ${spec}`);
+      else assert.match(spec!, /^(\.\/[a-z]+\.js|node:[a-z/]+)$/, `${f}: ${spec}`);
     }
   }
 });

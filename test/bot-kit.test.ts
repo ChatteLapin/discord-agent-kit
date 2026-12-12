@@ -665,3 +665,24 @@ describe('review fixes', () => {
     assert.ok(!JSON.stringify(printed).includes('SECRET'));
   });
 });
+
+describe('readSecretFile', async () => {
+  const { mkdtempSync, writeFileSync, chmodSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { readSecretFile, SecretFileError } = await import('../src/bot/util.js');
+  const dir = mkdtempSync(join(tmpdir(), 'dak-secret-'));
+  const file = (name: string, text: string, mode: number) => { const p = join(dir, name); writeFileSync(p, text); chmodSync(p, mode); return p; };
+
+  test('reads and trims a 600 file', () => {
+    assert.equal(readSecretFile(file('ok', '  s3cret\n', 0o600)), 's3cret');
+  });
+  test('refuses loose permissions, empty and missing files without the secret in the error', () => {
+    const loose = file('loose', 'hunter2', 0o644);
+    assert.throws(() => readSecretFile(loose), (e: InstanceType<typeof SecretFileError>) =>
+      e.code === 'LOOSE_PERMISSIONS' && !e.message.includes('hunter2') && e.message.includes('644'));
+    assert.equal(readSecretFile(loose, { allowLoosePermissions: true }), 'hunter2');
+    assert.throws(() => readSecretFile(file('empty', ' \n', 0o600)), (e: InstanceType<typeof SecretFileError>) => e.code === 'EMPTY');
+    assert.throws(() => readSecretFile(join(dir, 'nope')), (e: InstanceType<typeof SecretFileError>) => e.code === 'NOT_FOUND');
+  });
+});

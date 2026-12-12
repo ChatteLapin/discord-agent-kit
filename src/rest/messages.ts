@@ -47,11 +47,14 @@ export function createMessage(rest: DiscordRest, channelId: string, payload: Mes
   return rest.post<RawMessage>(`/channels/${channelId}/messages`, safe(p), opts.files ? { files: opts.files } : {});
 }
 
-/** PATCH /channels/{id}/messages/{id}. */
+/**
+ * PATCH /channels/{id}/messages/{id}. With `files`, the message's attachments are replaced by those files
+ * (Discord keeps only the attachments listed in the edit). Without files, attachments are left alone.
+ */
 export function editMessage(rest: DiscordRest, channelId: string, messageId: string,
-  payload: MessagePayload | string): Promise<RawMessage> {
+  payload: MessagePayload | string, opts: MessageOptions = {}): Promise<RawMessage> {
   const p = typeof payload === 'string' ? { content: payload } : payload;
-  return rest.patch<RawMessage>(`/channels/${channelId}/messages/${messageId}`, safe(p));
+  return rest.patch<RawMessage>(`/channels/${channelId}/messages/${messageId}`, safe(p), opts.files ? { files: opts.files } : {});
 }
 
 export interface ChunkedSendOptions extends SplitOptions {

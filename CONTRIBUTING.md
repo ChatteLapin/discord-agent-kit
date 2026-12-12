@@ -8,7 +8,7 @@ discord-agent-kit grows from real bots: when a bot keeps rewriting something tha
 - **Needed by more than one bot,** or by almost every bot (sending long text safely, handling a component press robustly, downloading an attachment with limits…).
 - **Safe by default.** Nothing pings anyone unless the caller opts in. A function documented as "never throws" really never throws. Values are clipped or checked against Discord's limits. Downloads are restricted (https, host allowlist, size cap while streaming, timeout). Tokens never reach logs.
 - **ESM and CommonJS.** Code must compile both ways: no top-level `await` or `import.meta` outside `src/reader/cli.ts`.
-- **No runtime dependencies.** `src/bot` imports discord.js for types only (`import type`); `src/reader` and `src/rest` import nothing but Node built-ins (and, for `src/rest`, the plain-data parts of `src/bot`). Tests check this.
+- **No runtime dependencies.** `src/bot` imports discord.js for types only (`import type`) and otherwise only Node built-ins; `src/reader` and `src/rest` import nothing but Node built-ins (and, for `src/rest`, the plain-data parts of `src/bot`). Tests check this.
 
 ## Proposing an API
 

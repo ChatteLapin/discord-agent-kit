@@ -135,7 +135,7 @@ client.on('messageCreate', async message => {
 | Attachments | `pickAttachments` (type/size/count), `downloadAttachment` (Discord CDN only by default, size cap while streaming, timeout, never throws) |
 | History | `iterateMessages` (paging back or forward), `fetchConversation` (recent messages plus the replied message's context, for LLMs) |
 | Errors | `DiscordErrorCode`, `hasDiscordCode`, `describeDiscordError` (webhook and interaction tokens removed from URLs) |
-| Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue` |
+| Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue`, `readSecretFile` (refuses token files looser than 600) |
 
 Every function has a doc comment; your editor shows them.
 
@@ -159,7 +159,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 | Area | Exports |
 |---|---|
 | Client | `createDiscordRest` (waits out short 429s, retries 5xx and network errors, timeout), `DiscordHTTPError` (status, Discord `code`, URL without tokens) |
-| Messages | `createMessage`, `editMessage`, `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
+| Messages | `createMessage`, `editMessage` (files replace the attachments), `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
 | Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`), `parseWebhookUrl` |
 | HTTP interactions | `verifyInteractionRequest` (Ed25519, timestamp age), `interactionPublicKey`, `messageResponse`, `deferResponse`, `editOriginalResponse`, `followUp`, `InteractionType`, `InteractionResponseType` |
 
@@ -168,8 +168,10 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.2.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.3.1
 ```
+
+If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.
 
 ## Development
 

@@ -1,4 +1,6 @@
-/** Small utilities bots keep rewriting: rate limits and per-key queues. */
+/** Small utilities bots keep rewriting: rate limits, per-key queues and reading secret files. */
+
+import { readFileSync, statSync } from 'node:fs';
 
 export interface RateLimiterOptions {
   /** At most this many reservations per key in the window. */
@@ -75,4 +77,52 @@ export function createKeyedQueue(): { run<T>(key: string, task: () => Promise<T>
       return tails.size;
     },
   };
+}
+
+export type SecretFileErrorCode = 'NOT_FOUND' | 'LOOSE_PERMISSIONS' | 'UNREADABLE' | 'EMPTY';
+
+/** Why a secret file was not read. The message names the path, never the contents. */
+export class SecretFileError extends Error {
+  readonly code: SecretFileErrorCode;
+  readonly path: string;
+  constructor(code: SecretFileErrorCode, path: string, message: string) {
+    super(message);
+    this.name = 'SecretFileError';
+    this.code = code;
+    this.path = path;
+  }
+}
+
+export interface ReadSecretOptions {
+  /** Read even when group or others have any access. Default false. (Not checked on Windows.) */
+  allowLoosePermissions?: boolean;
+}
+
+/**
+ * Read a token or key from a file: refuse it when group or others can access it (looser than 600),
+ * strip surrounding whitespace, refuse an empty file. Throws SecretFileError; the error never contains
+ * the secret.
+ */
+export function readSecretFile(path: string, opts: ReadSecretOptions = {}): string {
+  let mode: number;
+  try {
+    mode = statSync(path).mode;
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'ENOENT') throw new SecretFileError('NOT_FOUND', path, `secret file not found: ${path}`);
+    throw new SecretFileError('UNREADABLE', path, `cannot read the secret file: ${path}`);
+  }
+  if (!opts.allowLoosePermissions && process.platform !== 'win32' && (mode & 0o077) !== 0) {
+    throw new SecretFileError('LOOSE_PERMISSIONS', path,
+      `secret file permissions are looser than 600 (${(mode & 0o777).toString(8)}): ${path} (fix with chmod 600)`);
+  }
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    throw new SecretFileError('UNREADABLE', path, `cannot read the secret file: ${path}`);
+  }
+  const secret = text.trim();
+  if (!secret) throw new SecretFileError('EMPTY', path, `secret file is empty: ${path}`);
+  return secret;
 }

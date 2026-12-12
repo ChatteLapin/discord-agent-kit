@@ -34,8 +34,11 @@ export interface RawMessage {
 }
 /** POST /channels/{id}/messages. Mentions are off unless the payload sets allowed_mentions. */
 export declare function createMessage(rest: DiscordRest, channelId: string, payload: MessagePayload | string, opts?: MessageOptions): Promise<RawMessage>;
-/** PATCH /channels/{id}/messages/{id}. */
-export declare function editMessage(rest: DiscordRest, channelId: string, messageId: string, payload: MessagePayload | string): Promise<RawMessage>;
+/**
+ * PATCH /channels/{id}/messages/{id}. With `files`, the message's attachments are replaced by those files
+ * (Discord keeps only the attachments listed in the edit). Without files, attachments are left alone.
+ */
+export declare function editMessage(rest: DiscordRest, channelId: string, messageId: string, payload: MessagePayload | string, opts?: MessageOptions): Promise<RawMessage>;
 export interface ChunkedSendOptions extends SplitOptions {
     /** Applied to every piece. Default: no pings. */
     allowedMentions?: AllowedMentions;
