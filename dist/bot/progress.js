@@ -26,7 +26,16 @@ export async function startProgress(message, opts) {
         : { content: t, allowedMentions: mentions };
     if (reaction)
         await reactSafely(message, reaction);
-    const reply = await message.reply(textBody(opts.text));
+    let reply;
+    try {
+        reply = await message.reply(textBody(opts.text));
+    }
+    catch (err) {
+        // The first reply failed: take the reaction back off so the message does not look busy forever.
+        if (reaction)
+            await removeOwnReaction(message, reaction);
+        throw err;
+    }
     let finished = false;
     const edit = async (body) => {
         try {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2 — 2026-12-12
+
+- bot: `startProgress` takes its reaction back off when the first reply fails (the message no longer looks busy forever), then throws as before.
+
 ## 0.3.1 — 2026-12-12
 
 - rest: `editMessage` takes `files` (a multipart PATCH; the message's attachments are replaced by them).

@@ -192,3 +192,10 @@ test('bot helpers import discord.js for types only, and nothing else but Node bu
     }
   }
 });
+
+test('progress: when the first reply fails, the reaction is taken back off and the error is thrown', async () => {
+  const f = fakeMessage({ failReply: true });
+  await assert.rejects(startProgress(f.message, { text: '…' }), /reply rejected/);
+  assert.deepEqual(f.log, ['react ⏳', 'unreact ⏳']);
+  assert.equal(f.reactions.has('⏳'), false);
+});
