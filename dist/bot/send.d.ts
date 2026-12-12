@@ -3,8 +3,11 @@ import type { Client, Message, MessageCreateOptions, MessageReplyOptions } from 
 import { type SplitOptions } from './text.js';
 type AllowedMentions = MessageCreateOptions['allowedMentions'];
 export interface ChunkOptions extends SplitOptions {
-    /** Mention settings for every piece. Default: nobody is pinged. */
-    allowedMentions?: AllowedMentions;
+    /**
+     * Mention settings. Default: nobody is pinged. A function gets the piece index (0 = first),
+     * e.g. `i => i === 0 ? mentionOnly([ownerId]) : NO_MENTIONS` to ping someone once.
+     */
+    allowedMentions?: AllowedMentions | ((index: number) => AllowedMentions);
     /** Attachments sent with the first piece. */
     files?: MessageCreateOptions['files'];
     /** If the first piece is rejected with its files (too large, say), send it again without them. Default false. */

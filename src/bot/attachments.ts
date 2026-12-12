@@ -40,7 +40,7 @@ export function pickAttachments<A extends AttachmentLike>(
     : (source as { attachments: { values(): Iterable<A> } }).attachments.values();
   const out: Picked<A> = { accepted: [], rejected: [] };
   for (const a of list) {
-    const ct = (a.contentType ?? '').toLowerCase();
+    const ct = mediaType(a.contentType);
     if (!accepts(opts.accept, ct, a)) out.rejected.push({ attachment: a, reason: 'type' });
     else if (opts.maxBytes !== undefined && typeof a.size === 'number' && a.size > opts.maxBytes) out.rejected.push({ attachment: a, reason: 'size' });
     else if (opts.max !== undefined && out.accepted.length >= opts.max) out.rejected.push({ attachment: a, reason: 'count' });
@@ -63,8 +63,23 @@ export interface DownloadOptions {
 }
 
 export type DownloadResult =
-  | { ok: true; data: Buffer; contentType: string }
-  | { ok: false; reason: 'host' | 'too_large' | 'unsupported' | 'http' | 'timeout' | 'network'; status?: number };
+  | {
+      ok: true;
+      data: Buffer;
+      /** Lower-case media type without parameters, e.g. "text/csv". */
+      contentType: string;
+      /** The Content-Type header as sent (with parameters such as charset), or the attachment's when there was none. */
+      rawContentType: string;
+    }
+  | { ok: false; reason: 'unsupported'; contentType: string }
+  | { ok: false; reason: 'http'; status: number }
+  | { ok: false; reason: 'network'; error: string }
+  | { ok: false; reason: 'host' | 'too_large' | 'timeout' };
+
+/** "text/csv; charset=utf-8" → "text/csv". */
+export function mediaType(contentType: string | null | undefined): string {
+  return (contentType ?? '').split(';')[0]!.trim().toLowerCase();
+}
 
 /** Discord's attachment hosts. */
 export const DISCORD_CDN_HOSTS = ['cdn.discordapp.com', 'media.discordapp.net'] as const;
@@ -91,8 +106,9 @@ export async function downloadAttachment(att: AttachmentLike | string, opts: Dow
   try {
     const res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
     if (!res.ok) return { ok: false, reason: 'http', status: res.status };
-    const ct = (res.headers.get('content-type')?.split(';')[0]?.trim() || a.contentType || '').toLowerCase();
-    if (!accepts(opts.accept, ct, a)) return { ok: false, reason: 'unsupported' };
+    const raw = res.headers.get('content-type') || a.contentType || '';
+    const ct = mediaType(raw);
+    if (!accepts(opts.accept, ct, a)) return { ok: false, reason: 'unsupported', contentType: ct };
     const declared = Number(res.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > opts.maxBytes) return { ok: false, reason: 'too_large' };
     const chunks: Uint8Array[] = [];
@@ -110,9 +126,10 @@ export async function downloadAttachment(att: AttachmentLike | string, opts: Dow
         chunks.push(value);
       }
     }
-    return { ok: true, data: Buffer.concat(chunks), contentType: ct };
-  } catch {
-    return { ok: false, reason: controller.signal.aborted ? 'timeout' : 'network' };
+    return { ok: true, data: Buffer.concat(chunks), contentType: ct, rawContentType: raw };
+  } catch (err) {
+    if (controller.signal.aborted) return { ok: false, reason: 'timeout' };
+    return { ok: false, reason: 'network', error: err instanceof Error ? err.message : String(err) };
   } finally {
     clearTimeout(timer);
   }

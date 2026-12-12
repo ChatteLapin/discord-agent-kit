@@ -23,6 +23,10 @@
     "./bot": {
       "types": "./dist/bot/index.d.ts",
       "default": "./dist/bot/index.js"
+    },
+    "./util": {
+      "types": "./dist/bot/util.d.ts",
+      "default": "./dist/bot/util.js"
     }
   },
   "files": [

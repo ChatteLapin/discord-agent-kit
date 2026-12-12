@@ -164,6 +164,12 @@ describe('send', () => {
     await assert.rejects(k.replyInChunks(c.message, 'x', { files: ['f'] }), /too large/);
   });
 
+  test('allowedMentions per piece pings once', async () => {
+    const c = fakeChat();
+    await k.sendInChunks(c.channel, 'aaa\nbbb', { limit: 3, allowedMentions: i => (i === 0 ? k.mentionOnly(['123456789012345678']) : k.NO_MENTIONS) });
+    assert.deepEqual(c.sent.map(s => s.body.allowedMentions), [k.mentionOnly(['123456789012345678']), k.NO_MENTIONS]);
+  });
+
   test('replyInChunks keeps the caller mention setting', async () => {
     const c = fakeChat();
     await k.replyInChunks(c.message, 'hi', { allowedMentions: { parse: [] } });
@@ -351,6 +357,10 @@ describe('interactions', () => {
   test('handleComponent: busy, result, components kept or cleared', async () => {
     const f = fakeComponent({ deferFails: true });
     const deferErrors: unknown[] = [];
+    let deferred = -1;
+    const ok = fakeComponent();
+    await k.handleComponent(ok.i as never, { run: async () => ({ text: 'x' }), errorText: 'e', onDeferred: ms => { deferred = ms; } });
+    assert.ok(deferred >= 0);
     const r = await k.handleComponent(f.i as never, {
       run: async () => ({ text: 'Saved', components: 'keep' }),
       errorText: 'Failed',
@@ -427,7 +437,9 @@ describe('attachments', () => {
     assert.deepEqual(await k.downloadAttachment('http://cdn.discordapp.com/a.png', { maxBytes: 100, fetch: fakeFetch(200, png) }), { ok: false, reason: 'host' });
     assert.deepEqual(await k.downloadAttachment(att('a.png', 'image/png', 500), { maxBytes: 100, fetch: fakeFetch(200, png) }), { ok: false, reason: 'too_large' });
     assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 10, fetch: fakeFetch(200, png) }), { ok: false, reason: 'too_large' });
-    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 100, accept: k.IMAGES, fetch: fakeFetch(200, png, { 'content-type': 'text/html' }) }), { ok: false, reason: 'unsupported' });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 100, accept: k.IMAGES, fetch: fakeFetch(200, png, { 'content-type': 'text/html' }) }), { ok: false, reason: 'unsupported', contentType: 'text/html' });
+    const csv = await k.downloadAttachment({ url: 'https://cdn.discordapp.com/a.csv', contentType: 'text/csv; charset=Shift_JIS' }, { maxBytes: 100, accept: /^text\/csv$/, fetch: fakeFetch(200, png) });
+    assert.ok(csv.ok && csv.contentType === 'text/csv' && csv.rawContentType === 'text/csv; charset=Shift_JIS');
     assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 100, fetch: fakeFetch(404, png) }), { ok: false, reason: 'http', status: 404 });
     const anyHost = await k.downloadAttachment('https://example.com/a', { maxBytes: 100, hosts: null, fetch: fakeFetch(200, png) });
     assert.ok(anyHost.ok);
@@ -435,7 +447,7 @@ describe('attachments', () => {
 
   test('downloadAttachment reports network failures and timeouts', async () => {
     const failing = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
-    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, fetch: failing }), { ok: false, reason: 'network' });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, fetch: failing }), { ok: false, reason: 'network', error: 'fetch failed' });
     const hanging = ((_u: unknown, init: { signal: AbortSignal }) =>
       new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))))) as unknown as typeof fetch;
     assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, timeoutMs: 10, fetch: hanging }), { ok: false, reason: 'timeout' });

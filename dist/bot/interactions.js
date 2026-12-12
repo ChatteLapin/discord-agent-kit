@@ -113,8 +113,10 @@ export async function handleComponent(interaction, opts) {
     const message = interaction.message;
     const original = message.components;
     const edit = (content, components) => message.edit({ content: clip(content, L.content), components, allowedMentions: NO_MENTIONS });
+    const t0 = Date.now();
     try {
         await interaction.deferUpdate();
+        opts.onDeferred?.(Date.now() - t0);
     }
     catch (err) {
         opts.onDeferError?.(err);

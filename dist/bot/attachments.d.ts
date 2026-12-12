@@ -45,12 +45,28 @@ export interface DownloadOptions {
 export type DownloadResult = {
     ok: true;
     data: Buffer;
+    /** Lower-case media type without parameters, e.g. "text/csv". */
+    contentType: string;
+    /** The Content-Type header as sent (with parameters such as charset), or the attachment's when there was none. */
+    rawContentType: string;
+} | {
+    ok: false;
+    reason: 'unsupported';
     contentType: string;
 } | {
     ok: false;
-    reason: 'host' | 'too_large' | 'unsupported' | 'http' | 'timeout' | 'network';
-    status?: number;
+    reason: 'http';
+    status: number;
+} | {
+    ok: false;
+    reason: 'network';
+    error: string;
+} | {
+    ok: false;
+    reason: 'host' | 'too_large' | 'timeout';
 };
+/** "text/csv; charset=utf-8" → "text/csv". */
+export declare function mediaType(contentType: string | null | undefined): string;
 /** Discord's attachment hosts. */
 export declare const DISCORD_CDN_HOSTS: readonly ["cdn.discordapp.com", "media.discordapp.net"];
 /**

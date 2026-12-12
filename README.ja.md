@@ -5,7 +5,7 @@ AI エージェント (Claude Code など) に、決めた Discord のチャン�
 [English](README.md)
 
 - **`discord-read`** (CLI、実行時の依存なし): 設定ファイルに書いたチャンネルの最近のメッセージを、Discord の REST API の `GET` だけで読む。gateway には繋がない。Discord に書き込むコードを持たない。
-- **`@chattelapin/discord-agent-kit/bot`**: discord.js の bot 用の部品。すぐ返信して、作業の間その返信を書き換える。自分の付けたリアクションだけを外す。長い文を行の切れ目で分ける。
+- **`@chattelapin/discord-agent-kit/bot`**: discord.js の bot 用の部品。毎日動いている 2 つの bot から、何度も書き直されていたものを抜き出した。すぐ返信して作業の間その返信を書き換える・長い文を分ける・チャンネルや DM へ送る・ボタンやモーダルの扱い・添付を上限つきで読む・履歴を読む・回数の上限など。既定で誰にも通知しない (LLM の返事に `@everyone` が入っても鳴らない)。一覧は [README.md](README.md#bot-helpers)。
 
 2 つは別の入口。読む道具は bot 用の部品も discord.js も読み込まない (テストで確かめている)。
 
@@ -33,7 +33,7 @@ AI エージェント (Claude Code など) に、決めた Discord のチャン�
 [README.md](README.md) と同じ。Node.js 20 以上。
 
 ```bash
-npm install -g github:ChatteLapin/discord-agent-kit#v0.1.0
+npm install -g github:ChatteLapin/discord-agent-kit#v0.2.0
 ```
 
 ## ライセンス

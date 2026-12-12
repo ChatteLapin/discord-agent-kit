@@ -4,13 +4,11 @@ import { NO_MENTIONS, mentionOnly } from './mentions.js';
 import { splitForDiscord } from './text.js';
 async function sendPieces(first, rest, content, opts) {
     const pieces = splitForDiscord(content, opts);
-    const base = {
-        allowedMentions: opts.allowedMentions ?? NO_MENTIONS,
-        ...(opts.silent ? { flags: SUPPRESS_NOTIFICATIONS } : {}),
-    };
+    const mentions = (i) => (typeof opts.allowedMentions === 'function' ? opts.allowedMentions(i) : opts.allowedMentions) ?? NO_MENTIONS;
+    const base = (opts.silent ? { flags: SUPPRESS_NOTIFICATIONS } : {});
     const sent = [];
     for (const [i, piece] of pieces.entries()) {
-        const body = { ...base, content: piece };
+        const body = { ...base, allowedMentions: mentions(i), content: piece };
         if (i === 0) {
             if (opts.files?.length) {
                 try {

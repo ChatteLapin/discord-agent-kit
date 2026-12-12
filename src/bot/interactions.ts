@@ -146,6 +146,8 @@ export interface HandleComponentOptions {
   run: () => Promise<ComponentResult>;
   /** Text shown when run() throws; the original components come back so it can be pressed again. */
   errorText: string | ((err: unknown) => string);
+  /** Called when the acknowledgement succeeded, with how long it took in ms. */
+  onDeferred?: (ms: number) => void;
   /** Called when Discord refuses the acknowledgement (the work still runs). */
   onDeferError?: (err: unknown) => void;
   /** Called when run() throws. */
@@ -167,8 +169,10 @@ export async function handleComponent(interaction: MessageComponentInteraction, 
   const edit = (content: string, components: unknown) =>
     message.edit({ content: clip(content, L.content), components, allowedMentions: NO_MENTIONS } as Parameters<typeof message.edit>[0]);
 
+  const t0 = Date.now();
   try {
     await interaction.deferUpdate();
+    opts.onDeferred?.(Date.now() - t0);
   } catch (err) {
     opts.onDeferError?.(err);
   }

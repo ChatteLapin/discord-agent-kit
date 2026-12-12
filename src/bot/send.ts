@@ -8,8 +8,11 @@ import { splitForDiscord, type SplitOptions } from './text.js';
 type AllowedMentions = MessageCreateOptions['allowedMentions'];
 
 export interface ChunkOptions extends SplitOptions {
-  /** Mention settings for every piece. Default: nobody is pinged. */
-  allowedMentions?: AllowedMentions;
+  /**
+   * Mention settings. Default: nobody is pinged. A function gets the piece index (0 = first),
+   * e.g. `i => i === 0 ? mentionOnly([ownerId]) : NO_MENTIONS` to ping someone once.
+   */
+  allowedMentions?: AllowedMentions | ((index: number) => AllowedMentions);
   /** Attachments sent with the first piece. */
   files?: MessageCreateOptions['files'];
   /** If the first piece is rejected with its files (too large, say), send it again without them. Default false. */
@@ -32,13 +35,12 @@ async function sendPieces(
   opts: ChunkOptions,
 ): Promise<Message[]> {
   const pieces = splitForDiscord(content, opts);
-  const base: MessageCreateOptions = {
-    allowedMentions: opts.allowedMentions ?? NO_MENTIONS,
-    ...(opts.silent ? { flags: SUPPRESS_NOTIFICATIONS } : {}),
-  } as MessageCreateOptions;
+  const mentions = (i: number): AllowedMentions =>
+    (typeof opts.allowedMentions === 'function' ? opts.allowedMentions(i) : opts.allowedMentions) ?? NO_MENTIONS;
+  const base = (opts.silent ? { flags: SUPPRESS_NOTIFICATIONS } : {}) as MessageCreateOptions;
   const sent: Message[] = [];
   for (const [i, piece] of pieces.entries()) {
-    const body: MessageCreateOptions = { ...base, content: piece };
+    const body: MessageCreateOptions = { ...base, allowedMentions: mentions(i), content: piece };
     if (i === 0) {
       if (opts.files?.length) {
         try {

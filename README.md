@@ -33,7 +33,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g github:ChatteLapin/discord-agent-kit#v0.1.0
+npm install -g github:ChatteLapin/discord-agent-kit#v0.2.0
 ```
 
 Put the bot token in a file only you can read:
@@ -105,22 +105,39 @@ Limits: 2000 characters per message, 20000 in total by default (`--max-chars` up
 
 ## Bot helpers
 
+`@chattelapin/discord-agent-kit/bot` collects the small things discord.js bots keep rewriting. They were extracted from two bots in daily use. discord.js 14 is a peer dependency, imported for types only.
+
+Defaults lean safe: **nothing pings anyone unless you opt in** (LLM output containing `@everyone` stays quiet), sending helpers return `null`/`false` instead of throwing when a notification fails, and values are clipped to Discord's limits so a long label never fails a request.
+
 ```ts
-import { startProgress } from '@chattelapin/discord-agent-kit/bot';
+import { startProgress, replyInChunks, downloadAttachment, IMAGES } from '@chattelapin/discord-agent-kit/bot';
 
 client.on('messageCreate', async message => {
-  if (!message.attachments.size) return;
-  const p = await startProgress(message, { text: 'Reading the image…' }); // reacts ⏳ and replies at once
-  try {
-    const result = await analyze(message, notice => p.update(notice));
-    await p.done({ content: result.text, files: result.files }, { fallbackText: result.text });
-  } catch {
-    await p.fail('Could not read the image.'); // removes ⏳, adds ❌
-  }
+  const image = message.attachments.find(a => IMAGES.test(a.contentType ?? ''));
+  if (!image) return;
+  const p = await startProgress(message, { text: 'Reading the image…', successReaction: '✅' }); // reacts ⏳, replies at once
+  const file = await downloadAttachment(image, { maxBytes: 10 * 1024 * 1024, accept: IMAGES });
+  if (!file.ok) return void p.fail(`Could not download the image (${file.reason}).`); // removes ⏳, adds ❌
+  const answer = await askModel(file.data, notice => p.update(notice));
+  await p.done('Done — details below.');
+  await replyInChunks(message, answer, { fences: true }); // long text, code blocks kept intact
 });
 ```
 
-Also: `removeOwnReaction`, `splitForDiscord`, `replyInChunks`, `v2`, `textContainer`, `IS_COMPONENTS_V2`. Replies never ping anyone unless you pass `allowedMentions` yourself. discord.js 14 is a peer dependency.
+| Area | Helpers |
+| --- | --- |
+| Text | `DISCORD_LIMITS`, `clip` (emoji-safe), `splitForDiscord` (line breaks, optional word breaks and code fences) |
+| Mentions | `NO_MENTIONS`, `mentionOnly(ids)`, `mentionUser(id, fallback)`, `displayNameOf(message \| interaction)`, `snowflakeToDate`, `dateToSnowflake` |
+| Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `keepTyping` |
+| Progress | `startProgress` (reply now → update → result or failure, with reactions), `createSteps` (a throttled step list: ⬜ ⏳ ✅) |
+| Components | JSON builders: `container`, `text`, `section`, `thumbnail`, `gallery`, `separator`, `button`, `select`, `actionRow`, `buttonRows`, `v2Payload` (typed, no casts) |
+| Interactions | `createInteractionRouter` (commands by name, components by custom ID prefix, ephemeral error reply), `replySafely`, `handleComponent` (busy → result, restore buttons on failure, tolerates refused acknowledgements), `promptModal`, `customId`/`parseCustomId`, `registerCommands`, `EVERYWHERE` |
+| Attachments | `pickAttachments` (type/size/count), `downloadAttachment` (Discord CDN only by default, size cap while streaming, timeout, never throws) |
+| History | `iterateMessages` (paging back or forward), `fetchConversation` (recent messages plus the replied message's context, for LLMs) |
+| Errors | `DiscordErrorCode`, `hasDiscordCode`, `describeDiscordError` (webhook and interaction tokens removed from URLs) |
+| Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue` |
+
+Every function has a doc comment; your editor shows them.
 
 ## Development
 

@@ -9,7 +9,7 @@ export function pickAttachments(source, opts = {}) {
         : source.attachments.values();
     const out = { accepted: [], rejected: [] };
     for (const a of list) {
-        const ct = (a.contentType ?? '').toLowerCase();
+        const ct = mediaType(a.contentType);
         if (!accepts(opts.accept, ct, a))
             out.rejected.push({ attachment: a, reason: 'type' });
         else if (opts.maxBytes !== undefined && typeof a.size === 'number' && a.size > opts.maxBytes)
@@ -20,6 +20,10 @@ export function pickAttachments(source, opts = {}) {
             out.accepted.push(a);
     }
     return out;
+}
+/** "text/csv; charset=utf-8" → "text/csv". */
+export function mediaType(contentType) {
+    return (contentType ?? '').split(';')[0].trim().toLowerCase();
 }
 /** Discord's attachment hosts. */
 export const DISCORD_CDN_HOSTS = ['cdn.discordapp.com', 'media.discordapp.net'];
@@ -48,9 +52,10 @@ export async function downloadAttachment(att, opts) {
         const res = await (opts.fetch ?? fetch)(url, { redirect: 'manual', signal: controller.signal });
         if (!res.ok)
             return { ok: false, reason: 'http', status: res.status };
-        const ct = (res.headers.get('content-type')?.split(';')[0]?.trim() || a.contentType || '').toLowerCase();
+        const raw = res.headers.get('content-type') || a.contentType || '';
+        const ct = mediaType(raw);
         if (!accepts(opts.accept, ct, a))
-            return { ok: false, reason: 'unsupported' };
+            return { ok: false, reason: 'unsupported', contentType: ct };
         const declared = Number(res.headers.get('content-length'));
         if (Number.isFinite(declared) && declared > opts.maxBytes)
             return { ok: false, reason: 'too_large' };
@@ -70,10 +75,12 @@ export async function downloadAttachment(att, opts) {
                 chunks.push(value);
             }
         }
-        return { ok: true, data: Buffer.concat(chunks), contentType: ct };
+        return { ok: true, data: Buffer.concat(chunks), contentType: ct, rawContentType: raw };
     }
-    catch {
-        return { ok: false, reason: controller.signal.aborted ? 'timeout' : 'network' };
+    catch (err) {
+        if (controller.signal.aborted)
+            return { ok: false, reason: 'timeout' };
+        return { ok: false, reason: 'network', error: err instanceof Error ? err.message : String(err) };
     }
     finally {
         clearTimeout(timer);

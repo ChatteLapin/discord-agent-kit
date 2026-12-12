@@ -62,6 +62,8 @@ export interface HandleComponentOptions {
     run: () => Promise<ComponentResult>;
     /** Text shown when run() throws; the original components come back so it can be pressed again. */
     errorText: string | ((err: unknown) => string);
+    /** Called when the acknowledgement succeeded, with how long it took in ms. */
+    onDeferred?: (ms: number) => void;
     /** Called when Discord refuses the acknowledgement (the work still runs). */
     onDeferError?: (err: unknown) => void;
     /** Called when run() throws. */
