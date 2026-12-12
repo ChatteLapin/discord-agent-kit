@@ -1,0 +1,189 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { Message } from 'discord.js';
+import {
+  IS_COMPONENTS_V2, NO_MENTIONS, removeOwnReaction, replyInChunks, splitForDiscord, startProgress, textContainer,
+} from '../src/bot/index.js';
+
+const BOT_ID = '999999999999999999';
+
+/** A fake discord.js Message that records what the helpers do. */
+function fakeMessage(opts: { failEdits?: number; failReply?: boolean } = {}) {
+  const log: string[] = [];
+  const reactions = new Map<string, { users: { remove(id: string): Promise<void> } }>();
+  let failEdits = opts.failEdits ?? 0;
+  const edits: unknown[] = [];
+  const replies: unknown[] = [];
+  const reply = {
+    async edit(body: unknown) {
+      edits.push(body);
+      if (failEdits > 0) {
+        failEdits--;
+        throw new Error('edit rejected');
+      }
+      log.push('edit');
+      return reply;
+    },
+  };
+  const message = {
+    client: { user: { id: BOT_ID } },
+    reactions: { cache: reactions },
+    async react(emoji: string) {
+      log.push(`react ${emoji}`);
+      reactions.set(emoji, {
+        users: {
+          async remove(id: string) {
+            assert.equal(id, BOT_ID);
+            log.push(`unreact ${emoji}`);
+            reactions.delete(emoji);
+          },
+        },
+      });
+    },
+    async reply(body: unknown) {
+      if (opts.failReply) throw new Error('reply rejected');
+      replies.push(body);
+      log.push('reply');
+      return reply;
+    },
+  };
+  return { message: message as unknown as Message, log, edits, replies, reactions };
+}
+
+test('splitForDiscord keeps short text whole', () => {
+  assert.deepEqual(splitForDiscord('hello'), ['hello']);
+  assert.deepEqual(splitForDiscord(''), ['']);
+});
+
+test('splitForDiscord splits at line breaks and cuts only overlong lines', () => {
+  assert.deepEqual(splitForDiscord('aaa\nbbb\nccc', 7), ['aaa\nbbb', 'ccc']);
+  assert.deepEqual(splitForDiscord('abcdefghij', 4), ['abcd', 'efgh', 'ij']);
+  assert.deepEqual(splitForDiscord('ab\ncdefghij\nk', 4), ['ab', 'cdef', 'ghij', 'k']);
+  for (const piece of splitForDiscord('x'.repeat(5000) + '\n' + 'y\n'.repeat(3000))) {
+    assert.ok(piece.length <= 1900);
+  }
+});
+
+test('splitForDiscord does not cut an emoji in half', () => {
+  const pieces = splitForDiscord('ab😀cd', 3);
+  assert.deepEqual(pieces, ['ab', '😀c', 'd']);
+});
+
+test('progress: an update that starts after done() does not overwrite the result', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: '…' });
+  const finishing = p.done('Result');
+  assert.equal(await p.update('late progress'), false);
+  await finishing;
+  assert.deepEqual(f.edits.at(-1), { content: 'Result', allowedMentions: NO_MENTIONS });
+});
+
+test('splitForDiscord rejects a bad limit', () => {
+  assert.throws(() => splitForDiscord('x', 0), RangeError);
+});
+
+test('replyInChunks sends one reply per piece with mentions off', async () => {
+  const f = fakeMessage();
+  const sent = await replyInChunks(f.message, 'aaa\nbbb\nccc', 7);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(f.replies, [
+    { content: 'aaa\nbbb', allowedMentions: NO_MENTIONS },
+    { content: 'ccc', allowedMentions: NO_MENTIONS },
+  ]);
+});
+
+test('progress: react, reply at once, update, then done removes the reaction', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: 'Reading…' });
+  assert.deepEqual(f.replies, [{ content: 'Reading…', allowedMentions: NO_MENTIONS }]);
+  assert.equal(await p.update('Retrying…'), true);
+  assert.equal(await p.done('Result'), true);
+  assert.equal(p.finished, true);
+  assert.deepEqual(f.log, ['react ⏳', 'reply', 'edit', 'edit', 'unreact ⏳']);
+  assert.deepEqual(f.edits.at(-1), { content: 'Result', allowedMentions: NO_MENTIONS });
+});
+
+test('progress: done with full options keeps mentions off unless the caller sets them', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: '…', reaction: null });
+  await p.done({ content: 'Result', components: [] });
+  assert.deepEqual(f.edits.at(-1), { allowedMentions: NO_MENTIONS, content: 'Result', components: [] });
+  const g = fakeMessage();
+  const q = await startProgress(g.message, { text: '…', reaction: null });
+  await q.done({ content: 'Hi', allowedMentions: { parse: ['users'] } });
+  assert.deepEqual(g.edits.at(-1), { content: 'Hi', allowedMentions: { parse: ['users'] } });
+});
+
+test('progress: fail removes the working reaction and adds the failure reaction', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: '…' });
+  assert.equal(await p.fail('Could not read it.'), true);
+  assert.deepEqual(f.log, ['react ⏳', 'reply', 'edit', 'unreact ⏳', 'react ❌']);
+  assert.ok(!f.reactions.has('⏳'));
+});
+
+test('progress: calls after finishing do nothing', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: '…' });
+  await p.done('ok');
+  assert.equal(await p.update('late'), false);
+  assert.equal(await p.fail('late'), false);
+  assert.equal(await p.done('again'), false);
+  assert.deepEqual(f.log, ['react ⏳', 'reply', 'edit', 'unreact ⏳']);
+});
+
+test('progress: a failed update is reported, not thrown', async () => {
+  const f = fakeMessage({ failEdits: 1 });
+  const p = await startProgress(f.message, { text: '…' });
+  assert.equal(await p.update('x'), false);
+  assert.equal(await p.done('ok'), true);
+});
+
+test('progress: done falls back to plain text when the full result is rejected', async () => {
+  const f = fakeMessage({ failEdits: 1 });
+  const p = await startProgress(f.message, { text: '…' });
+  assert.equal(await p.done({ content: 'with file', files: [] }, { fallbackText: 'text only' }), true);
+  assert.deepEqual(f.edits.at(-1), { content: 'text only', allowedMentions: NO_MENTIONS });
+  assert.ok(!f.reactions.has('⏳'));
+});
+
+test('progress: done without a fallback still removes the reaction when the edit fails', async () => {
+  const f = fakeMessage({ failEdits: 1 });
+  const p = await startProgress(f.message, { text: '…' });
+  assert.equal(await p.done('x'), false);
+  assert.ok(!f.reactions.has('⏳'));
+  assert.equal(p.finished, true);
+});
+
+test('progress: Components V2 mode wraps every text in a container', async () => {
+  const f = fakeMessage();
+  const p = await startProgress(f.message, { text: 'Reading…', componentsV2: true, reaction: '👀' });
+  await p.update('Still reading…');
+  const first = f.replies[0] as { flags: number; components: unknown[]; content?: string };
+  assert.equal(first.flags, IS_COMPONENTS_V2);
+  assert.equal(first.content, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(first.components)), [textContainer('Reading…').toJSON()]);
+  const second = f.edits[0] as { flags: number };
+  assert.equal(second.flags, IS_COMPONENTS_V2);
+  assert.deepEqual(f.log.slice(0, 2), ['react 👀', 'reply']);
+});
+
+test('progress: a failing reply propagates so the caller can handle it', async () => {
+  const f = fakeMessage({ failReply: true });
+  await assert.rejects(startProgress(f.message, { text: '…' }), /reply rejected/);
+});
+
+test('removeOwnReaction ignores a missing reaction and errors', async () => {
+  const f = fakeMessage();
+  await removeOwnReaction(f.message, '⏳');
+  f.reactions.set('⏳', { users: { async remove() { throw new Error('nope'); } } });
+  await removeOwnReaction(f.message, '⏳');
+});
+
+test('bot helpers import discord.js for types only', () => {
+  const src = readFileSync(new URL('../src/bot/index.ts', import.meta.url), 'utf8');
+  for (const line of src.split('\n').filter(l => /^\s*import\b/.test(l))) {
+    assert.match(line, /^import type /, line);
+  }
+});

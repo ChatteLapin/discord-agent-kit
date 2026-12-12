@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm test
+      # dist/ is committed so that `npm install github:ChatteLapin/discord-agent-kit#<tag>` works without a build step.
+      # Make sure it matches the sources.
+      - run: npm run build
+      - run: test -z "$(git status --porcelain -- dist)" || (git status --short -- dist; echo "dist/ is out of date: run npm run build and commit it"; exit 1)
