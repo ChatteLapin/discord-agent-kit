@@ -795,3 +795,63 @@ describe('v0.4.0 additions', async () => {
     await assert.rejects(util.readJsonFile(good, { empty, validate: v => typeof v === 'object' && v !== null && !Array.isArray(v) }));
   });
 });
+
+describe('v0.4.1: write order and sync variants', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, statSync, readdirSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const util = await import('../src/bot/util.js');
+  const dir = mkdtempSync(join(tmpdir(), 'dak-v041-'));
+
+  test('writeFileAtomic: writes to one path finish in call order (the last call wins)', async () => {
+    const target = join(dir, 'order.json');
+    // A big first write and a tiny second one: without ordering the second could finish first and be overwritten.
+    const big = 'x'.repeat(5_000_000);
+    const p1 = util.writeFileAtomic(target, big);
+    const p2 = util.writeFileAtomic(target, 'small');
+    await Promise.all([p1, p2]);
+    assert.equal(readFileSync(target, 'utf8'), 'small');
+    const done: number[] = [];
+    await Promise.all([1, 2, 3, 4, 5].map(i => util.writeFileAtomic(target, String(i)).then(() => done.push(i))));
+    assert.deepEqual(done, [1, 2, 3, 4, 5]);
+    assert.equal(readFileSync(target, 'utf8'), '5');
+  });
+
+  test('writeFileAtomic: a failed write does not block the next one', async () => {
+    const blocked = join(dir, 'blocked');
+    (await import('node:fs')).mkdirSync(join(blocked, 'child'), { recursive: true });
+    const bad = util.writeFileAtomic(blocked, 'x');
+    const target = join(dir, 'after.json');
+    await assert.rejects(bad);
+    await util.writeFileAtomic(target, 'ok');
+    assert.equal(readFileSync(target, 'utf8'), 'ok');
+  });
+
+  test('writeFileAtomicSync writes 600 in a new 700 directory and leaves no temp file', () => {
+    const target = join(dir, 'sync', 'state.json');
+    util.writeFileAtomicSync(target, '{"a":1}');
+    util.writeFileAtomicSync(target, '{"a":2}');
+    assert.equal(readFileSync(target, 'utf8'), '{"a":2}');
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(target).mode & 0o777, 0o600);
+      assert.equal(statSync(join(dir, 'sync')).mode & 0o777, 0o700);
+    }
+    assert.deepEqual(readdirSync(join(dir, 'sync')), ['state.json']);
+  });
+
+  test('readJsonFileSync: missing, valid, corrupt (throw / empty / quarantine)', () => {
+    const empty = () => ({ n: 0 });
+    assert.deepEqual(util.readJsonFileSync(join(dir, 'none.json'), { empty }), { n: 0 });
+    const f = join(dir, 's.json');
+    writeFileSync(f, '{"n":3}');
+    assert.deepEqual(util.readJsonFileSync(f, { empty }), { n: 3 });
+    writeFileSync(f, '{"n":');
+    assert.throws(() => util.readJsonFileSync(f, { empty }), (e: InstanceType<typeof util.JsonFileError>) => e.code === 'CORRUPT');
+    assert.deepEqual(util.readJsonFileSync(f, { empty, onCorrupt: 'empty' }), { n: 0 });
+    assert.ok(existsSync(f));
+    const seen: Array<{ movedTo?: string }> = [];
+    assert.deepEqual(util.readJsonFileSync(f, { empty, onCorrupt: 'quarantine', onCorruptFile: i => seen.push(i) }), { n: 0 });
+    assert.equal(existsSync(f), false);
+    assert.ok(seen[0]!.movedTo && existsSync(seen[0]!.movedTo));
+  });
+});

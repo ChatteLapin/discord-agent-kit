@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.1 — 2026-12-13
+
+- util: `writeFileAtomic` now runs writes to the same path one after another, in call order. Before, two quick writes could finish out of order and leave the older contents in place.
+- util: `writeFileAtomicSync` and `readJsonFileSync`, with the same options. Use them when nothing else may run in between (right before exiting, or when other code appends to the same file). Do not mix sync and async writes for one path.
+
 ## 0.4.0 — 2026-12-13
 
 - bot: `startProgress` `done()` / `fail()` take `overflow: 'reply'`: a text result longer than one message is split, the first piece goes into the progress reply and the rest follow as replies. A failed continuation stops and is reported to `onOverflowError`; the call still returns true, so a retry cannot post the result twice.

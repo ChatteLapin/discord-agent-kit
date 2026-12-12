@@ -136,7 +136,7 @@ client.on('messageCreate', async message => {
 | History | `iterateMessages` (paging back or forward), `fetchConversation` (recent messages plus the replied message's context, for LLMs) |
 | Errors | `DiscordErrorCode`, `hasDiscordCode`, `describeDiscordError` (webhook and interaction tokens removed from URLs) |
 | Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter`, `createKeyedQueue` (waits), `createBusyKeys` (refuses while busy: double clicks) |
-| Files | `readSecretFile` (refuses token files looser than 600), `writeFileAtomic` (temp file + rename, 600 by default), `readJsonFile` (missing → empty; corrupt → throw, empty or quarantine) |
+| Files | `readSecretFile` (refuses token files looser than 600), `writeFileAtomic` (temp file + rename, 600 by default; writes to one path finish in call order) and `writeFileAtomicSync`, `readJsonFile` / `readJsonFileSync` (missing → empty; corrupt → throw, empty or quarantine) |
 
 The parts with no Discord dependency (`createRateLimiter`, `createKeyedQueue`, `createBusyKeys`, `errorMessage`, the file helpers) are also available from `@chattelapin/discord-agent-kit/util`, for code outside the bot layer.
 
@@ -171,7 +171,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.4.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.4.1
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.

@@ -103,8 +103,18 @@ export interface WriteAtomicOptions {
  * Replace a file all at once: write a temporary file next to it, flush it, then rename it over the target.
  * Readers see either the old or the new contents, never half a file. The temporary file is removed on failure.
  * If `path` is a symbolic link, the link itself is replaced by a regular file (the link target is not written).
+ *
+ * Writes to the same path from this process run one after another in call order, so the last call always wins
+ * (a later, smaller write cannot be overtaken by an earlier one). A failed write does not stop the next one.
+ * Do not mix with writeFileAtomicSync for the same path: a sync write cannot wait for a pending async one.
  */
 export declare function writeFileAtomic(path: string, data: string | Uint8Array, opts?: WriteAtomicOptions): Promise<void>;
+/**
+ * writeFileAtomic without a Promise: the whole write happens before it returns, so nothing else in the process
+ * can run in between (useful right before exiting, or when another part of the code appends to the same file).
+ * Same options and guarantees; throws on failure after removing the temporary file.
+ */
+export declare function writeFileAtomicSync(path: string, data: string | Uint8Array, opts?: WriteAtomicOptions): void;
 /** A JSON file that could not be parsed or did not pass validation. */
 export declare class JsonFileError extends Error {
     readonly code: "CORRUPT";
@@ -137,3 +147,5 @@ export interface ReadJsonOptions<T> {
  * as they are; only parse and validation failures follow `onCorrupt`.
  */
 export declare function readJsonFile<T>(path: string, opts: ReadJsonOptions<T>): Promise<T>;
+/** readJsonFile without a Promise, with the same options and behaviour. */
+export declare function readJsonFileSync<T>(path: string, opts: ReadJsonOptions<T>): T;
