@@ -1,0 +1,54 @@
+{
+  "name": "@chattelapin/discord-agent-kit",
+  "version": "0.1.0",
+  "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), plus small discord.js bot helpers.",
+  "license": "MIT",
+  "author": "ChatteLapin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChatteLapin/discord-agent-kit.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "discord-read": "dist/reader/cli.js"
+  },
+  "exports": {
+    "./reader": {
+      "types": "./dist/reader/index.d.ts",
+      "default": "./dist/reader/index.js"
+    },
+    "./bot": {
+      "types": "./dist/bot/index.d.ts",
+      "default": "./dist/bot/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md",
+    "README.ja.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/reader/cli.js",
+    "type-check": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "discord.js": "^14.16.0"
+  },
+  "peerDependenciesMeta": {
+    "discord.js": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "discord.js": "^14.28.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
