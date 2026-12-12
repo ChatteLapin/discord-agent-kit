@@ -6,7 +6,6 @@ exports.discordErrorCode = discordErrorCode;
 exports.hasDiscordCode = hasDiscordCode;
 exports.redactDiscordUrl = redactDiscordUrl;
 exports.describeDiscordError = describeDiscordError;
-exports.errorMessage = errorMessage;
 /** JSON error codes worth handling (https://discord.com/developers/docs/topics/opcodes-and-status-codes). */
 exports.DiscordErrorCode = {
     UnknownChannel: 10003,
@@ -53,8 +52,4 @@ function describeDiscordError(err) {
     if (typeof e.url === 'string')
         info.url = redactDiscordUrl(e.url);
     return info;
-}
-/** `err.message` for an Error, otherwise `String(err)`. */
-function errorMessage(err) {
-    return err instanceof Error ? err.message : String(err);
 }

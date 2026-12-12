@@ -1,7 +1,7 @@
 "use strict";
 /** Mentions, snowflakes and display names. */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DISCORD_EPOCH = exports.NO_MENTIONS = void 0;
+exports.DISCORD_EPOCH = exports.NO_MENTIONS_EXCEPT_REPLY = exports.NO_MENTIONS = void 0;
 exports.mentionOnly = mentionOnly;
 exports.isSnowflake = isSnowflake;
 exports.snowflakeToDate = snowflakeToDate;
@@ -12,9 +12,17 @@ exports.displayNameOf = displayNameOf;
 exports.nameCandidates = nameCandidates;
 /** Mentions off: nobody is pinged (users, roles, @everyone, or the author of the replied message). */
 exports.NO_MENTIONS = { parse: [], repliedUser: false };
-/** Ping only these users (and nobody else, not even the replied author). */
-function mentionOnly(userIds) {
-    return { parse: [], users: userIds.filter(isSnowflake), repliedUser: false };
+/**
+ * Mentions in the text are off, but the author of the replied message still gets the reply notification
+ * (Discord's usual reply behaviour).
+ */
+exports.NO_MENTIONS_EXCEPT_REPLY = { parse: [], repliedUser: true };
+/**
+ * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * unless `repliedUser: true` is passed.
+ */
+function mentionOnly(userIds, opts = {}) {
+    return { parse: [], users: userIds.filter(isSnowflake), repliedUser: opts.repliedUser === true };
 }
 /** Discord IDs are 17 to 20 digit numbers. */
 function isSnowflake(id) {

@@ -205,6 +205,35 @@ export async function dmOrReply(
   }
 }
 
+export interface ReplyQuietlyOptions {
+  /** Mention settings. Default: nobody is pinged (use NO_MENTIONS_EXCEPT_REPLY to keep the reply notification). */
+  allowedMentions?: MessageReplyOptions['allowedMentions'];
+  /** Called with the error when the reply failed (for logging). Errors thrown here are ignored. */
+  onError?: (err: unknown) => void;
+}
+
+/**
+ * Reply to a message without throwing: returns the reply, or null when it could not be sent.
+ * Mentions set in the payload win over `opts.allowedMentions`.
+ */
+export async function replyQuietly(
+  message: { reply(o: MessageReplyOptions): Promise<Message> },
+  payload: string | MessageReplyOptions,
+  opts: ReplyQuietlyOptions = {},
+): Promise<Message | null> {
+  try {
+    const body: MessageReplyOptions = typeof payload === 'string' ? { content: payload } : payload;
+    return await message.reply(withMentions(body, opts.allowedMentions ?? NO_MENTIONS));
+  } catch (err) {
+    try {
+      opts.onError?.(err);
+    } catch {
+      // the logger failed: still never throw
+    }
+    return null;
+  }
+}
+
 /**
  * Keep "Bot is typing…" visible until the returned stop function is called.
  * Discord shows it for about 10 seconds per call, so it is sent again every 8 seconds; it stops by itself after maxMs.

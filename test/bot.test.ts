@@ -199,3 +199,73 @@ test('progress: when the first reply fails, the reaction is taken back off and t
   assert.deepEqual(f.log, ['react ⏳', 'unreact ⏳']);
   assert.equal(f.reactions.has('⏳'), false);
 });
+
+/** A progress reply that can itself be replied to (for overflow tests). */
+function fakeThread(opts: { failContinuationAt?: number; failFirstEdit?: boolean } = {}) {
+  const edits: Array<{ content?: string }> = [];
+  const continuations: Array<{ content?: string }> = [];
+  let firstEdit = true;
+  const progressReply = {
+    async edit(body: { content?: string }) {
+      if (firstEdit && opts.failFirstEdit) { firstEdit = false; throw new Error('edit rejected'); }
+      firstEdit = false;
+      edits.push(body);
+      return progressReply;
+    },
+    async reply(body: { content?: string }) {
+      if (continuations.length === opts.failContinuationAt) throw new Error('continuation rejected');
+      continuations.push(body);
+      return progressReply;
+    },
+  };
+  const message = {
+    client: { user: { id: BOT_ID } },
+    reactions: { cache: new Map() },
+    async react() {},
+    async reply() { return progressReply; },
+  };
+  return { message: message as unknown as Message, edits, continuations };
+}
+
+const LONG = Array.from({ length: 60 }, (_, i) => `line ${i} `.padEnd(80, '.')).join('\n'); // ~4900 chars
+
+test('progress overflow: long result goes into the reply and the rest follows as replies', async () => {
+  const f = fakeThread();
+  const p = await startProgress(f.message, { text: '…', reaction: null });
+  assert.equal(await p.done(LONG, { overflow: 'reply' }), true);
+  const all = [f.edits[0]!.content, ...f.continuations.map(c => c.content)];
+  assert.ok(f.continuations.length >= 2);
+  for (const piece of all) assert.ok(piece!.length <= 2000);
+  for (const c of f.continuations) assert.deepEqual((c as { allowedMentions?: unknown }).allowedMentions, NO_MENTIONS);
+  assert.equal(all.join('\n'), LONG);
+});
+
+test('progress overflow: off by default; short text is a single edit', async () => {
+  const f = fakeThread();
+  const p = await startProgress(f.message, { text: '…', reaction: null });
+  await p.done(LONG);
+  assert.equal(f.edits[0]!.content, LONG); // passed as is (Discord would reject it)
+  assert.equal(f.continuations.length, 0);
+  const g = fakeThread();
+  const q = await startProgress(g.message, { text: '…', reaction: null });
+  await q.fail('short', { overflow: 'reply' });
+  assert.equal(g.edits[0]!.content, 'short');
+  assert.equal(g.continuations.length, 0);
+});
+
+test('progress overflow: a failed continuation stops, is reported and still returns true', async () => {
+  const f = fakeThread({ failContinuationAt: 1 });
+  const errors: unknown[] = [];
+  const p = await startProgress(f.message, { text: '…', reaction: null });
+  assert.equal(await p.fail(LONG, { overflow: 'reply', onOverflowError: e => errors.push(e) }), true);
+  assert.equal(f.continuations.length, 1);
+  assert.equal(errors.length, 1);
+});
+
+test('progress overflow: when the first piece cannot be edited in, nothing else is sent', async () => {
+  const f = fakeThread({ failFirstEdit: true });
+  const p = await startProgress(f.message, { text: '…', reaction: null });
+  assert.equal(await p.done(LONG, { overflow: 'reply', fallbackText: 'too long' }), true);
+  assert.equal(f.continuations.length, 0);
+  assert.equal(f.edits[0]!.content, 'too long');
+});

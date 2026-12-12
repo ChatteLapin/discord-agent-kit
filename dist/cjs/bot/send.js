@@ -8,6 +8,7 @@ exports.sendTo = sendTo;
 exports.sendDM = sendDM;
 exports.dmUsers = dmUsers;
 exports.dmOrReply = dmOrReply;
+exports.replyQuietly = replyQuietly;
 exports.keepTyping = keepTyping;
 const components_js_1 = require("./components.js");
 const errors_js_1 = require("./errors.js");
@@ -142,6 +143,25 @@ async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
     }
     catch (err) {
         opts.onReplyError?.(err);
+        return null;
+    }
+}
+/**
+ * Reply to a message without throwing: returns the reply, or null when it could not be sent.
+ * Mentions set in the payload win over `opts.allowedMentions`.
+ */
+async function replyQuietly(message, payload, opts = {}) {
+    try {
+        const body = typeof payload === 'string' ? { content: payload } : payload;
+        return await message.reply((0, components_js_1.withMentions)(body, opts.allowedMentions ?? mentions_js_1.NO_MENTIONS));
+    }
+    catch (err) {
+        try {
+            opts.onError?.(err);
+        }
+        catch {
+            // the logger failed: still never throw
+        }
         return null;
     }
 }

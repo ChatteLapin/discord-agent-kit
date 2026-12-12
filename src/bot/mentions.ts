@@ -3,9 +3,21 @@
 /** Mentions off: nobody is pinged (users, roles, @everyone, or the author of the replied message). */
 export const NO_MENTIONS = { parse: [] as never[], repliedUser: false };
 
-/** Ping only these users (and nobody else, not even the replied author). */
-export function mentionOnly(userIds: readonly string[]): { parse: never[]; users: string[]; repliedUser: boolean } {
-  return { parse: [], users: userIds.filter(isSnowflake), repliedUser: false };
+/**
+ * Mentions in the text are off, but the author of the replied message still gets the reply notification
+ * (Discord's usual reply behaviour).
+ */
+export const NO_MENTIONS_EXCEPT_REPLY = { parse: [] as never[], repliedUser: true };
+
+/**
+ * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * unless `repliedUser: true` is passed.
+ */
+export function mentionOnly(
+  userIds: readonly string[],
+  opts: { repliedUser?: boolean } = {},
+): { parse: never[]; users: string[]; repliedUser: boolean } {
+  return { parse: [], users: userIds.filter(isSnowflake), repliedUser: opts.repliedUser === true };
 }
 
 /** Discord IDs are 17 to 20 digit numbers. */

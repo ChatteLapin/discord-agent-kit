@@ -5,6 +5,7 @@ exports.DISCORD_CDN_HOSTS = exports.IMAGES = void 0;
 exports.pickAttachments = pickAttachments;
 exports.mediaType = mediaType;
 exports.downloadAttachment = downloadAttachment;
+exports.describeDownloadFailure = describeDownloadFailure;
 const accepts = (accept, ct, a) => accept === undefined ? true : typeof accept === 'function' ? accept(ct, a) : accept.test(ct);
 /** Images by content type. */
 exports.IMAGES = /^image\/(png|jpe?g|webp|gif)$/i;
@@ -102,5 +103,29 @@ async function downloadAttachment(att, opts) {
     }
     finally {
         clearTimeout(timer);
+    }
+}
+/** A short English description of why an attachment was not downloaded or was rejected, for logs. */
+function describeDownloadFailure(failure) {
+    switch (failure.reason) {
+        case 'unsupported':
+            return `unsupported type ${failure.contentType || '(none)'}`;
+        case 'http':
+            return `HTTP ${failure.status}`;
+        case 'network':
+            return `network error: ${failure.error}`;
+        case 'host':
+            return 'host not allowed';
+        case 'too_large':
+        case 'size':
+            return 'larger than the size limit';
+        case 'timeout':
+            return 'timed out';
+        case 'type':
+            return 'type not accepted';
+        case 'count':
+            return 'too many attachments';
+        default:
+            return 'unknown failure';
     }
 }

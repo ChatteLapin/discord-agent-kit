@@ -46,7 +46,3 @@ export function describeDiscordError(err) {
         info.url = redactDiscordUrl(e.url);
     return info;
 }
-/** `err.message` for an Error, otherwise `String(err)`. */
-export function errorMessage(err) {
-    return err instanceof Error ? err.message : String(err);
-}
