@@ -34,7 +34,8 @@
     "docs",
     "README.md",
     "README.ja.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/reader/cli.js",
