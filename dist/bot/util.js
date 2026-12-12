@@ -3,9 +3,9 @@
  * busy keys, error messages, reading secret files, and writing and reading small state files.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from 'node:fs';
 import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 /** `err.message` for an Error, otherwise `String(err)`. */
 export function errorMessage(err) {
     return err instanceof Error ? err.message : String(err);
@@ -165,12 +165,31 @@ export function readSecretFile(path, opts = {}) {
         throw new SecretFileError('EMPTY', path, `secret file is empty: ${path}`);
     return secret;
 }
+// Pending async writes per resolved path, so that writes to one file finish in the order they were started.
+const writeTails = new Map();
 /**
  * Replace a file all at once: write a temporary file next to it, flush it, then rename it over the target.
  * Readers see either the old or the new contents, never half a file. The temporary file is removed on failure.
  * If `path` is a symbolic link, the link itself is replaced by a regular file (the link target is not written).
+ *
+ * Writes to the same path from this process run one after another in call order, so the last call always wins
+ * (a later, smaller write cannot be overtaken by an earlier one). A failed write does not stop the next one.
+ * Do not mix with writeFileAtomicSync for the same path: a sync write cannot wait for a pending async one.
  */
-export async function writeFileAtomic(path, data, opts = {}) {
+export function writeFileAtomic(path, data, opts = {}) {
+    const key = resolve(path);
+    const prev = writeTails.get(key) ?? Promise.resolve();
+    const run = () => writeAtomicNow(path, data, opts);
+    const result = prev.then(run, run);
+    const tail = result.catch(() => undefined);
+    writeTails.set(key, tail);
+    void tail.then(() => {
+        if (writeTails.get(key) === tail)
+            writeTails.delete(key);
+    });
+    return result;
+}
+async function writeAtomicNow(path, data, opts) {
     const mode = opts.mode ?? 0o600;
     const fsync = opts.fsync ?? true;
     const dir = dirname(path);
@@ -210,6 +229,56 @@ export async function writeFileAtomic(path, data, opts = {}) {
         }
     }
 }
+/**
+ * writeFileAtomic without a Promise: the whole write happens before it returns, so nothing else in the process
+ * can run in between (useful right before exiting, or when another part of the code appends to the same file).
+ * Same options and guarantees; throws on failure after removing the temporary file.
+ */
+export function writeFileAtomicSync(path, data, opts = {}) {
+    const mode = opts.mode ?? 0o600;
+    const fsync = opts.fsync ?? true;
+    const dir = dirname(path);
+    mkdirSync(dir, { recursive: true, mode: opts.dirMode ?? 0o700 });
+    const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+    let fd;
+    try {
+        fd = openSync(tmp, 'wx', mode);
+        writeFileSync(fd, data);
+        if (fsync)
+            fsyncSync(fd);
+        closeSync(fd);
+        fd = undefined;
+        if (process.platform !== 'win32')
+            chmodSync(tmp, mode);
+        renameSync(tmp, path);
+    }
+    catch (err) {
+        if (fd !== undefined) {
+            try {
+                closeSync(fd);
+            }
+            catch {
+                // ignore
+            }
+        }
+        rmSync(tmp, { force: true });
+        throw err;
+    }
+    if (fsync && process.platform !== 'win32') {
+        try {
+            const d = openSync(dir, 'r');
+            try {
+                fsyncSync(d);
+            }
+            finally {
+                closeSync(d);
+            }
+        }
+        catch {
+            // ignore
+        }
+    }
+}
 /** A JSON file that could not be parsed or did not pass validation. */
 export class JsonFileError extends Error {
     code = 'CORRUPT';
@@ -234,24 +303,55 @@ export async function readJsonFile(path, opts) {
             return opts.empty();
         throw err;
     }
-    let error;
+    const parsed = parseJsonState(path, text, opts);
+    if (parsed.ok)
+        return parsed.value;
+    if ((opts.onCorrupt ?? 'throw') === 'throw')
+        throw parsed.error;
+    const movedTo = quarantineTarget(path, opts);
+    if (movedTo)
+        await rename(path, movedTo);
+    return corruptToEmpty(path, movedTo, parsed.error, opts);
+}
+/** readJsonFile without a Promise, with the same options and behaviour. */
+export function readJsonFileSync(path, opts) {
+    let text;
+    try {
+        text = readFileSync(path, 'utf8');
+    }
+    catch (err) {
+        if (err.code === 'ENOENT')
+            return opts.empty();
+        throw err;
+    }
+    const parsed = parseJsonState(path, text, opts);
+    if (parsed.ok)
+        return parsed.value;
+    if ((opts.onCorrupt ?? 'throw') === 'throw')
+        throw parsed.error;
+    const movedTo = quarantineTarget(path, opts);
+    if (movedTo)
+        renameSync(path, movedTo);
+    return corruptToEmpty(path, movedTo, parsed.error, opts);
+}
+function parseJsonState(path, text, opts) {
     try {
         const value = JSON.parse(text);
         if (!opts.validate || opts.validate(value))
-            return value;
-        error = new JsonFileError(path, `JSON file failed validation: ${path}`);
+            return { ok: true, value: value };
+        return { ok: false, error: new JsonFileError(path, `JSON file failed validation: ${path}`) };
     }
     catch (err) {
-        error = new JsonFileError(path, `JSON file cannot be parsed: ${path}`, { cause: err });
+        return { ok: false, error: new JsonFileError(path, `JSON file cannot be parsed: ${path}`, { cause: err }) };
     }
-    const policy = opts.onCorrupt ?? 'throw';
-    if (policy === 'throw')
-        throw error;
-    let movedTo;
-    if (policy === 'quarantine') {
-        movedTo = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
-        await rename(path, movedTo);
-    }
+}
+// Where to move a corrupt file for onCorrupt "quarantine"; undefined for "empty".
+function quarantineTarget(path, opts) {
+    return (opts.onCorrupt ?? 'throw') === 'quarantine'
+        ? `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`
+        : undefined;
+}
+function corruptToEmpty(path, movedTo, error, opts) {
     try {
         opts.onCorruptFile?.({ path, movedTo, error });
     }
