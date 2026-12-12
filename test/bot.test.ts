@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import type { Message } from 'discord.js';
 import {
   IS_COMPONENTS_V2, NO_MENTIONS, removeOwnReaction, replyInChunks, splitForDiscord, startProgress, textContainer,
@@ -181,9 +181,14 @@ test('removeOwnReaction ignores a missing reaction and errors', async () => {
   await removeOwnReaction(f.message, '⏳');
 });
 
-test('bot helpers import discord.js for types only', () => {
-  const src = readFileSync(new URL('../src/bot/index.ts', import.meta.url), 'utf8');
-  for (const line of src.split('\n').filter(l => /^\s*import\b/.test(l))) {
-    assert.match(line, /^import type /, line);
+test('bot helpers import discord.js for types only, and nothing else outside the folder', () => {
+  const dir = new URL('../src/bot/', import.meta.url);
+  for (const f of readdirSync(dir).filter(n => n.endsWith('.ts'))) {
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    for (const m of src.matchAll(/^\s*(import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gms)) {
+      const [whole, , spec] = m;
+      if (spec === 'discord.js') assert.match(whole!, /^\s*import type /, `${f}: ${whole}`);
+      else assert.match(spec!, /^\.\/[a-z]+\.js$/, `${f}: ${spec}`);
+    }
   }
 });

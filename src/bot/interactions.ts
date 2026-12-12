@@ -1,0 +1,273 @@
+/** Interactions: custom IDs, safe replies, routing, component handling and modals. */
+import type {
+  ChatInputCommandInteraction,
+  Interaction,
+  InteractionReplyOptions,
+  MessageComponentInteraction,
+  ModalSubmitInteraction,
+} from 'discord.js';
+import { EPHEMERAL } from './components.js';
+import { DiscordErrorCode, hasDiscordCode } from './errors.js';
+import { NO_MENTIONS } from './mentions.js';
+import { DISCORD_LIMITS as L, clip } from './text.js';
+
+/**
+ * Build a custom ID from a prefix and parts: `customId('vote', pollId, 'yes')` → `"vote:123:yes"`.
+ * Throws when a part contains the separator or the result is longer than 100 characters.
+ */
+export function customId(prefix: string, ...parts: Array<string | number>): string {
+  const all = [prefix, ...parts.map(String)];
+  for (const p of all) if (p.includes(':')) throw new RangeError(`custom ID part contains ":": ${p}`);
+  const id = all.join(':');
+  if (id.length > L.customId) throw new RangeError(`custom ID is longer than ${L.customId}: ${id}`);
+  return id;
+}
+
+/** The parts after the prefix, or null when the ID does not start with `prefix:` (or equal `prefix`). */
+export function parseCustomId(id: string, prefix: string): string[] | null {
+  if (id === prefix) return [];
+  if (!id.startsWith(prefix + ':')) return null;
+  return id.slice(prefix.length + 1).split(':');
+}
+
+type Repliable = {
+  replied: boolean;
+  deferred: boolean;
+  reply(options: InteractionReplyOptions): Promise<unknown>;
+  followUp(options: InteractionReplyOptions): Promise<unknown>;
+};
+
+/**
+ * Answer an interaction whatever state it is in: reply, or follow up when it was already
+ * replied to or deferred. Ephemeral by default, mentions off. Never throws: returns false when
+ * Discord refused (an expired interaction, say).
+ */
+export async function replySafely(
+  interaction: Repliable,
+  payload: string | InteractionReplyOptions,
+  opts: { ephemeral?: boolean } = {},
+): Promise<boolean> {
+  const body: InteractionReplyOptions = typeof payload === 'string' ? { content: payload } : { ...payload };
+  if (body.allowedMentions === undefined) body.allowedMentions = NO_MENTIONS;
+  if (opts.ephemeral ?? true) {
+    const flags = typeof body.flags === 'number' ? body.flags : 0;
+    (body as { flags: number }).flags = flags | EPHEMERAL;
+  }
+  try {
+    if (interaction.replied || interaction.deferred) await interaction.followUp(body);
+    else await interaction.reply(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True for errors that only mean "this interaction can no longer be answered". */
+export function isExpiredInteraction(err: unknown): boolean {
+  return hasDiscordCode(err, DiscordErrorCode.UnknownInteraction, DiscordErrorCode.InteractionAlreadyAcknowledged);
+}
+
+type Handler<I> = (interaction: I) => unknown | Promise<unknown>;
+
+export interface RouterOptions {
+  /** Slash commands by name. */
+  commands?: Record<string, Handler<ChatInputCommandInteraction>>;
+  /** Autocomplete by command name. */
+  autocomplete?: Record<string, Handler<Interaction>>;
+  /** Context menu commands by name. */
+  contextMenus?: Record<string, Handler<Interaction>>;
+  /** Buttons by custom ID prefix (the longest matching prefix wins). */
+  buttons?: Record<string, Handler<MessageComponentInteraction>>;
+  /** Select menus by custom ID prefix. */
+  selects?: Record<string, Handler<MessageComponentInteraction>>;
+  /** Modal submits by custom ID prefix. */
+  modals?: Record<string, Handler<ModalSubmitInteraction>>;
+  /** Called with errors thrown by handlers (expired interactions are not reported). */
+  onError?: (err: unknown, interaction: Interaction) => void;
+  /** Shown (ephemeral) when a handler throws. Default "Something went wrong." Use null to show nothing. */
+  errorText?: string | null;
+  /** Called for an interaction no handler matched. */
+  onUnhandled?: (interaction: Interaction) => void;
+}
+
+function byPrefix<I>(table: Record<string, Handler<I>> | undefined, id: string): Handler<I> | undefined {
+  if (!table) return undefined;
+  let best: string | undefined;
+  for (const prefix of Object.keys(table)) {
+    if (id.startsWith(prefix) && (best === undefined || prefix.length > best.length)) best = prefix;
+  }
+  return best === undefined ? undefined : table[best];
+}
+
+/**
+ * One handler for `client.on('interactionCreate', …)` that dispatches by command name or custom ID prefix,
+ * and answers with an ephemeral error message when a handler throws.
+ */
+export function createInteractionRouter(opts: RouterOptions): (interaction: Interaction) => Promise<void> {
+  const errorText = opts.errorText === undefined ? 'Something went wrong.' : opts.errorText;
+  return async interaction => {
+    const i = interaction as Interaction & Record<string, unknown>;
+    let handler: Handler<never> | undefined;
+    if (interaction.isChatInputCommand()) handler = opts.commands?.[interaction.commandName];
+    else if (interaction.isAutocomplete()) handler = opts.autocomplete?.[interaction.commandName];
+    else if (interaction.isContextMenuCommand()) handler = opts.contextMenus?.[interaction.commandName];
+    else if (interaction.isButton()) handler = byPrefix(opts.buttons, interaction.customId);
+    else if (interaction.isAnySelectMenu()) handler = byPrefix(opts.selects, interaction.customId);
+    else if (interaction.isModalSubmit()) handler = byPrefix(opts.modals, interaction.customId);
+    if (!handler) {
+      opts.onUnhandled?.(interaction);
+      return;
+    }
+    try {
+      await (handler as Handler<Interaction>)(interaction);
+    } catch (err) {
+      if (isExpiredInteraction(err)) return;
+      opts.onError?.(err, interaction);
+      if (errorText !== null && !interaction.isAutocomplete() && 'reply' in i) {
+        await replySafely(interaction as unknown as Repliable, errorText);
+      }
+    }
+  };
+}
+
+type ComponentsOf = MessageComponentInteraction['message']['components'];
+
+export interface ComponentResult {
+  /** New message text. */
+  text: string;
+  /** Components afterwards: keep the original ones, remove them, or new rows. Default "clear". */
+  components?: 'keep' | 'clear' | unknown[];
+}
+
+export interface HandleComponentOptions {
+  /** Text shown while running (the components are removed meanwhile, so nobody presses twice). Default "⏳ Working…". */
+  busyText?: string;
+  /** The work. Its result replaces the message. */
+  run: () => Promise<ComponentResult>;
+  /** Text shown when run() throws; the original components come back so it can be pressed again. */
+  errorText: string | ((err: unknown) => string);
+  /** Called when Discord refuses the acknowledgement (the work still runs). */
+  onDeferError?: (err: unknown) => void;
+  /** Called when run() throws. */
+  onError?: (err: unknown) => void;
+}
+
+/**
+ * Handle a button or select menu on one of the bot's own messages, robustly:
+ * acknowledge it (a refusal is tolerated), remove the components and show busyText, run the work,
+ * then show the result. On failure, show errorText and put the original components back.
+ *
+ * Results are shown by editing the bot's message directly rather than through the interaction token,
+ * so they appear even when Discord refused the acknowledgement or the token expired.
+ * Preventing double work (pressing again after a failure) is up to run().
+ */
+export async function handleComponent(interaction: MessageComponentInteraction, opts: HandleComponentOptions): Promise<'done' | 'failed'> {
+  const message = interaction.message;
+  const original: ComponentsOf = message.components;
+  const edit = (content: string, components: unknown) =>
+    message.edit({ content: clip(content, L.content), components, allowedMentions: NO_MENTIONS } as Parameters<typeof message.edit>[0]);
+
+  try {
+    await interaction.deferUpdate();
+  } catch (err) {
+    opts.onDeferError?.(err);
+  }
+  try {
+    await edit(opts.busyText ?? '⏳ Working…', []);
+    const result = await opts.run();
+    const c = result.components ?? 'clear';
+    await edit(result.text, c === 'keep' ? original : c === 'clear' ? [] : c);
+    return 'done';
+  } catch (err) {
+    opts.onError?.(err);
+    const t = typeof opts.errorText === 'function' ? opts.errorText(err) : opts.errorText;
+    await edit(t, original).catch(() => undefined);
+    return 'failed';
+  }
+}
+
+export interface ModalField {
+  id: string;
+  label: string;
+  /** "short" (one line, default) or "paragraph". */
+  style?: 'short' | 'paragraph';
+  required?: boolean;
+  placeholder?: string;
+  value?: string;
+  minLength?: number;
+  maxLength?: number;
+}
+
+type ModalOpener = {
+  id: string;
+  user: { id: string };
+  showModal(modal: unknown): Promise<unknown>;
+  awaitModalSubmit(options: { filter: (s: ModalSubmitInteraction) => boolean; time: number }): Promise<ModalSubmitInteraction>;
+};
+
+/**
+ * Show a modal with text fields and wait for the same user to submit it.
+ * Returns the submit interaction and the values by field ID, or null on timeout.
+ * The modal's custom ID is unique per call, so two open modals never mix.
+ */
+export async function promptModal(
+  interaction: ModalOpener,
+  opts: { title: string; fields: ModalField[]; timeMs?: number },
+): Promise<{ submit: ModalSubmitInteraction; values: Record<string, string> } | null> {
+  const modalId = `modal:${interaction.id}`;
+  await interaction.showModal({
+    title: clip(opts.title, L.modalTitle),
+    custom_id: modalId,
+    components: opts.fields.slice(0, 5).map(f => ({
+      type: 1,
+      components: [
+        {
+          type: 4,
+          custom_id: f.id,
+          label: clip(f.label, L.textInputLabel),
+          style: f.style === 'paragraph' ? 2 : 1,
+          required: f.required ?? true,
+          ...(f.placeholder !== undefined ? { placeholder: clip(f.placeholder, 100) } : {}),
+          ...(f.value !== undefined ? { value: clip(f.value, L.textInputValue, { ellipsis: '' }) } : {}),
+          ...(f.minLength !== undefined ? { min_length: f.minLength } : {}),
+          ...(f.maxLength !== undefined ? { max_length: f.maxLength } : {}),
+        },
+      ],
+    })),
+  });
+  try {
+    const submit = await interaction.awaitModalSubmit({
+      filter: s => s.customId === modalId && s.user.id === interaction.user.id,
+      time: opts.timeMs ?? 5 * 60_000,
+    });
+    const values: Record<string, string> = {};
+    for (const f of opts.fields.slice(0, 5)) {
+      try {
+        values[f.id] = submit.fields.getTextInputValue(f.id);
+      } catch {
+        values[f.id] = '';
+      }
+    }
+    return { submit, values };
+  } catch {
+    return null;
+  }
+}
+
+/** Command availability everywhere: server installs and user installs, in servers, the bot's DMs and other DMs. */
+export const EVERYWHERE = { integration_types: [0, 1], contexts: [0, 1, 2] } as const;
+
+/**
+ * Register slash commands with Discord (replaces the existing set).
+ * `rest` is a discord.js REST instance with its token set. Pass `guildId` for instant server-only commands.
+ */
+export async function registerCommands(
+  rest: { put(route: `/${string}`, options: { body: unknown }): Promise<unknown> },
+  opts: { applicationId: string; guildId?: string; commands: unknown[] },
+): Promise<void> {
+  const route = opts.guildId
+    ? (`/applications/${opts.applicationId}/guilds/${opts.guildId}/commands` as const)
+    : (`/applications/${opts.applicationId}/commands` as const);
+  const body = opts.commands.map(c => (typeof c === 'object' && c !== null && 'toJSON' in c ? (c as { toJSON(): unknown }).toJSON() : c));
+  await rest.put(route, { body });
+}

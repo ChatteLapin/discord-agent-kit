@@ -1,0 +1,34 @@
+// Compile-only check: the helpers accept real discord.js objects without casts.
+// Not run by the tests (no *.test.ts suffix); `npm run type-check` covers it.
+import type { ButtonInteraction, ChatInputCommandInteraction, Client, Message, MessageReaction, PartialMessageReaction, TextChannel } from 'discord.js';
+import * as k from '../src/bot/index.js';
+
+export async function usage(client: Client, message: Message, button: ButtonInteraction, command: ChatInputCommandInteraction, channel: TextChannel, reaction: MessageReaction | PartialMessageReaction) {
+  await k.replyInChunks(message, 'text', { fences: true });
+  await k.sendInChunks(channel, 'text');
+  await k.sendTo(client, '1', k.v2Payload([k.textContainer('hi')]), { silent: true });
+  await k.dmOrReply(message, 'dm', 'reply');
+  await k.sendDM(message.author, 'hi');
+  const stop = k.keepTyping(channel);
+  stop();
+  const p = await k.startProgress(message, { text: '…' });
+  await p.done(k.v2Payload([k.textContainer('done')], { files: [] }));
+  await message.reply(k.v2Payload([k.container([k.text('a'), k.actionRow([k.button({ customId: 'x', label: 'X' })])])]));
+  await channel.send({ content: 'hi', components: k.buttonRows([k.button({ customId: 'x' })]) });
+  await k.handleComponent(button, { run: async () => ({ text: 'ok' }), errorText: 'failed' });
+  await k.replySafely(command, 'hi');
+  await k.promptModal(button, { title: 't', fields: [{ id: 'a', label: 'A' }] });
+  await k.promptModal(command, { title: 't', fields: [] });
+  const route = k.createInteractionRouter({ commands: { ping: i => i.reply('pong') } });
+  client.on('interactionCreate', route);
+  k.installLifecycle(client);
+  k.displayNameOf(message);
+  k.displayNameOf(command);
+  await k.resolvePartials(reaction);
+  k.hasOwnReaction(message, '✅');
+  k.pickAttachments(message, { accept: k.IMAGES });
+  for (const a of message.attachments.values()) await k.downloadAttachment(a, { maxBytes: 1 });
+  for await (const m of k.iterateMessages(channel, { limit: 10 })) m.content.toString();
+  const conv = await k.fetchConversation(message);
+  conv.messages[0]?.content.toString();
+}

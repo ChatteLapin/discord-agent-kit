@@ -1,0 +1,551 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Message } from 'discord.js';
+import * as k from '../src/bot/index.js';
+
+/** A Discord API error as discord.js shapes it. */
+function apiError(code: number, extra: Record<string, unknown> = {}) {
+  return Object.assign(new Error(`api error ${code}`), { code, status: 400, ...extra });
+}
+
+describe('text', () => {
+  test('clip keeps short text, adds an ellipsis, never splits an emoji', () => {
+    assert.equal(k.clip('hello', 5), 'hello');
+    assert.equal(k.clip('hello world', 6), 'hello…');
+    assert.equal(k.clip('hello world', 6, { ellipsis: '' }), 'hello ');
+    assert.equal(k.clip('ab😀cd', 4), 'ab…');
+    assert.throws(() => k.clip('x', -1), RangeError);
+  });
+
+  test('splitForDiscord drops blank pieces', () => {
+    assert.deepEqual(k.splitForDiscord('abc\n', 3), ['abc']);
+    assert.deepEqual(k.splitForDiscord('\nabc', 3), ['abc']);
+    assert.deepEqual(k.splitForDiscord(''), ['']);
+  });
+
+  test('splitForDiscord can break at spaces', () => {
+    assert.deepEqual(k.splitForDiscord('aaaa bbbb cccc', { limit: 10, wordBreak: true }), ['aaaa bbbb ', 'cccc']);
+    assert.deepEqual(k.splitForDiscord('aaaa bbbb cccc', { limit: 10 }), ['aaaa bbbb ', 'cccc']);
+    assert.deepEqual(k.splitForDiscord('aaaaaaaa bb', { limit: 10, wordBreak: true }), ['aaaaaaaa ', 'bb']);
+  });
+
+  test('splitForDiscord closes and reopens code fences', () => {
+    const body = ['```ts', ...Array.from({ length: 30 }, (_, i) => `const v${i} = ${i};`), '```', 'after'].join('\n');
+    const pieces = k.splitForDiscord(body, { limit: 200, fences: true });
+    assert.ok(pieces.length > 1);
+    for (const p of pieces) {
+      assert.ok(p.length <= 200, `${p.length}`);
+      const fences = p.split('\n').filter(l => l.startsWith('```')).length;
+      assert.equal(fences % 2, 0, p);
+    }
+    assert.ok(pieces[1]!.startsWith('```ts\n'));
+    assert.ok(pieces.at(-1)!.endsWith('after'));
+  });
+});
+
+describe('mentions and snowflakes', () => {
+  test('mentionOnly keeps valid IDs only and never pings the replied author', () => {
+    assert.deepEqual(k.mentionOnly(['123456789012345678', 'nope']), { parse: [], users: ['123456789012345678'], repliedUser: false });
+    assert.deepEqual(k.mentionUser('x', 'Alice').text, 'Alice');
+    assert.deepEqual(k.mentionUser('123456789012345678', 'Alice').text, '<@123456789012345678>');
+  });
+
+  test('snowflake and date convert both ways', () => {
+    const d = new Date('2024-01-02T03:04:05.678Z');
+    const id = k.dateToSnowflake(d);
+    assert.equal(k.snowflakeToDate(id).toISOString(), d.toISOString());
+    assert.equal(k.dateToSnowflake(0), '0');
+    assert.equal(k.compareSnowflakes('99', '100'), -1);
+  });
+
+  test('displayNameOf prefers the server name, then the global name, then the username', () => {
+    assert.equal(k.displayNameOf({ member: { displayName: 'Nick' }, author: { username: 'u', globalName: 'G' } }), 'Nick');
+    assert.equal(k.displayNameOf({ member: null, user: { username: 'u', globalName: 'G' } }), 'G');
+    assert.equal(k.displayNameOf({ member: { nick: null }, user: { username: 'u', global_name: null } }), 'u');
+    assert.deepEqual(k.nameCandidates({ username: 'u', globalName: 'u' }, { nickname: 'N' }), ['N', 'u']);
+  });
+});
+
+describe('errors', () => {
+  test('codes are read from discord.js errors and raw errors', () => {
+    assert.equal(k.discordErrorCode(apiError(10062)), 10062);
+    assert.equal(k.discordErrorCode({ rawError: { code: 50007 } }), 50007);
+    assert.equal(k.discordErrorCode(new Error('x')), undefined);
+    assert.ok(k.hasDiscordCode(apiError(50013), k.DiscordErrorCode.MissingPermissions));
+  });
+
+  test('describeDiscordError removes webhook and interaction tokens', () => {
+    const info = k.describeDiscordError(apiError(10015, {
+      method: 'POST',
+      url: 'https://discord.com/api/v10/webhooks/123/SECRET-TOKEN/messages/1?wait=true',
+      message: 'failed https://discord.com/api/v10/interactions/456/aW50ZXJhY3Rpb24/callback',
+    }));
+    assert.equal(info.url, 'https://discord.com/api/v10/webhooks/123/[token]/messages/1?wait=true');
+    assert.ok(!info.message.includes('aW50ZXJhY3Rpb24'));
+    assert.equal(info.code, 10015);
+    assert.equal(k.describeDiscordError('plain').message, 'plain');
+  });
+});
+
+describe('components', () => {
+  test('labels are clipped, empty rows are null, rows hold five buttons', () => {
+    const b = k.button({ customId: 'a', label: 'x'.repeat(100), style: 'primary', emoji: '👍' });
+    assert.equal((b.label as string).length, 80);
+    assert.equal(b.style, 1);
+    assert.deepEqual(b.emoji, { name: '👍' });
+    assert.equal(k.actionRow([null, false]), null);
+    const rows = k.buttonRows(Array.from({ length: 12 }, (_, i) => k.button({ customId: `b${i}`, label: `${i}` })));
+    assert.deepEqual(rows.map(r => (r.components as unknown[]).length), [5, 5, 2]);
+    assert.throws(() => k.button({ customId: 'x'.repeat(101) }), RangeError);
+  });
+
+  test('select checks values instead of clipping them', () => {
+    const s = k.select({ customId: 's', options: Array.from({ length: 30 }, (_, i) => ({ label: `L${i}`, value: `v${i}` })), maxValues: 40 });
+    assert.equal((s.options as unknown[]).length, 25);
+    assert.equal(s.max_values, 25);
+    assert.throws(() => k.select({ customId: 's', options: [{ label: 'a', value: 'v' }, { label: 'b', value: 'v' }] }), /duplicate/);
+    assert.throws(() => k.select({ customId: 's', options: [{ label: 'a', value: 'v'.repeat(101) }] }), RangeError);
+  });
+
+  test('v2Payload sets the flag, keeps extra flags, drops empty parts and turns mentions off', () => {
+    const p = k.v2Payload([k.container([k.text('hi'), null, k.separator()]), null], { flags: k.SUPPRESS_NOTIFICATIONS, files: [] }) as unknown as {
+      flags: number;
+      components: Array<{ toJSON(): unknown }>;
+      allowedMentions: unknown;
+      files: unknown[];
+    };
+    assert.equal(p.flags, k.IS_COMPONENTS_V2 | k.SUPPRESS_NOTIFICATIONS);
+    assert.equal(p.components.length, 1);
+    assert.deepEqual(p.components[0]!.toJSON(), { type: 17, components: [{ type: 10, content: 'hi' }, { type: 14, divider: true, spacing: 1 }] });
+    assert.deepEqual(p.allowedMentions, k.NO_MENTIONS);
+    assert.deepEqual(p.files, []);
+  });
+
+  test('gallery and section', () => {
+    const g = k.gallery(Array.from({ length: 12 }, (_, i) => ({ url: `attachment://${i}.png`, description: 'd'.repeat(2000) })));
+    const items = g.items as Array<{ description: string }>;
+    assert.equal(items.length, 10);
+    assert.equal(items[0]!.description.length, 1024);
+    const s = k.section(['a', 'b', 'c', 'd'], k.thumbnail('attachment://x.png'));
+    assert.equal((s.components as unknown[]).length, 3);
+  });
+});
+
+/** A fake channel/message pair that records what was sent. */
+function fakeChat(opts: { rejectFilesOnce?: boolean } = {}) {
+  const sent: Array<{ via: string; body: Record<string, unknown> }> = [];
+  let reject = opts.rejectFilesOnce ?? false;
+  const make = (via: string) => async (body: Record<string, unknown>) => {
+    if (reject && body.files) {
+      reject = false;
+      throw new Error('too large');
+    }
+    sent.push({ via, body });
+    return { id: String(sent.length) } as unknown as Message;
+  };
+  const channel = { send: make('send'), isSendable: () => true };
+  const message = { reply: make('reply'), channel };
+  return { sent, channel, message };
+}
+
+describe('send', () => {
+  test('replyInChunks: files on the first piece, retry without them, continue in the channel', async () => {
+    const c = fakeChat({ rejectFilesOnce: true });
+    await k.replyInChunks(c.message, 'aaa\nbbb\nccc', { limit: 7, files: ['f'], retryWithoutFiles: true, continuation: 'send', silent: true });
+    assert.deepEqual(c.sent.map(s => [s.via, s.body.content, 'files' in s.body, s.body.flags]), [
+      ['reply', 'aaa\nbbb', false, k.SUPPRESS_NOTIFICATIONS],
+      ['send', 'ccc', false, k.SUPPRESS_NOTIFICATIONS],
+    ]);
+    assert.deepEqual(c.sent[0]!.body.allowedMentions, k.NO_MENTIONS);
+  });
+
+  test('replyInChunks: without retryWithoutFiles a rejected file is an error', async () => {
+    const c = fakeChat({ rejectFilesOnce: true });
+    await assert.rejects(k.replyInChunks(c.message, 'x', { files: ['f'] }), /too large/);
+  });
+
+  test('replyInChunks keeps the caller mention setting', async () => {
+    const c = fakeChat();
+    await k.replyInChunks(c.message, 'hi', { allowedMentions: { parse: [] } });
+    assert.deepEqual(c.sent[0]!.body.allowedMentions, { parse: [] });
+  });
+
+  test('sendTo: silent, mentions, and null instead of throwing', async () => {
+    const c = fakeChat();
+    const client = { channels: { fetch: async (id: string) => (id === '1' ? c.channel : null) } } as never;
+    assert.ok(await k.sendTo(client, '1', 'hello', { silent: true, mentionUsers: ['123456789012345678'] }));
+    assert.equal(c.sent[0]!.body.flags, k.SUPPRESS_NOTIFICATIONS);
+    assert.deepEqual(c.sent[0]!.body.allowedMentions, k.mentionOnly(['123456789012345678']));
+    const errors: unknown[] = [];
+    assert.equal(await k.sendTo(client, '2', 'hello', { onError: e => errors.push(e) }), null);
+    assert.equal(errors.length, 1);
+  });
+
+  test('dmOrReply falls back to a reply only when DMs are closed', async () => {
+    const replies: unknown[] = [];
+    const msg = (code: number) => ({
+      author: { send: async () => { throw apiError(code); } },
+      reply: async (b: unknown) => { replies.push(b); return {} as Message; },
+    });
+    assert.equal(await k.dmOrReply(msg(50007), 'dm', 'reply'), 'reply');
+    assert.equal(await k.dmOrReply(msg(50013), 'dm', 'reply'), null);
+    assert.equal(replies.length, 1);
+    const ok = { author: { send: async () => ({}) as Message }, reply: async () => ({}) as Message };
+    assert.equal(await k.dmOrReply(ok, 'dm', 'reply'), 'dm');
+  });
+
+  test('keepTyping repeats until stopped', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+    let n = 0;
+    const stop = k.keepTyping({ sendTyping: async () => { n++; } }, { everyMs: 100, maxMs: 1000 });
+    t.mock.timers.tick(250);
+    assert.equal(n, 3);
+    stop();
+    t.mock.timers.tick(500);
+    assert.equal(n, 3);
+  });
+});
+
+describe('progress', () => {
+  function fakeMessage() {
+    const log: string[] = [];
+    const reactions = new Map<string, { me: boolean; users: { remove(): Promise<void> } }>();
+    const message = {
+      client: { user: { id: '1' } },
+      reactions: { cache: reactions },
+      async react(e: string) {
+        log.push(`react ${e}`);
+        reactions.set(e, { me: true, users: { async remove() { log.push(`unreact ${e}`); reactions.delete(e); } } });
+      },
+      async reply() {
+        return { async edit() { log.push('edit'); } };
+      },
+    };
+    return { message: message as unknown as Message, log };
+  }
+
+  test('success reaction and marks after finishing', async () => {
+    const f = fakeMessage();
+    const p = await k.startProgress(f.message, { text: '…', successReaction: '✅' });
+    await p.done('ok');
+    assert.equal(await p.mark('📝'), true);
+    assert.deepEqual(f.log, ['react ⏳', 'edit', 'unreact ⏳', 'react ✅', 'react 📝']);
+    assert.ok(k.hasOwnReaction(f.message, '✅'));
+  });
+
+  test('createSteps renders steps with durations and batches quick changes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let clock = 0;
+    const renders: string[] = [];
+    const s = k.createSteps('Working', ['One', 'Two'], async txt => { renders.push(txt); }, { now: () => clock });
+    s.start(0);
+    await Promise.resolve();
+    clock = 2000;
+    s.start(1, '1 / 3');
+    s.note(1, '2 / 3');
+    assert.equal(s.text(), 'Working\n✅ One (2 s)\n⏳ Two (2 / 3)');
+    await s.flush();
+    s.fail(1, 'stopped');
+    await s.close();
+    t.mock.timers.tick(5000);
+    assert.equal(renders.at(-1), 'Working\n✅ One (2 s)\n⏳ Two (2 / 3)');
+    // start(0) and start(1) render at once (far enough apart); note() waits for the gap and flush() draws it
+    assert.equal(renders.length, 3);
+    assert.equal(renders[1], 'Working\n✅ One (2 s)\n⏳ Two (1 / 3)');
+  });
+
+  test('createSteps options: icons and no durations; render errors are reported', async () => {
+    const errors: unknown[] = [];
+    const s = k.createSteps('T', ['A'], async () => { throw new Error('nope'); }, {
+      icons: { done: '[x]' }, formatDuration: null, onRenderError: e => errors.push(e), now: () => 5000,
+    });
+    s.done(0);
+    await s.flush();
+    assert.equal(s.text(), 'T\n[x] A');
+    assert.equal(errors.length, 1);
+  });
+});
+
+describe('interactions', () => {
+  test('customId and parseCustomId', () => {
+    assert.equal(k.customId('vote', 12, 'yes'), 'vote:12:yes');
+    assert.deepEqual(k.parseCustomId('vote:12:yes', 'vote'), ['12', 'yes']);
+    assert.deepEqual(k.parseCustomId('vote', 'vote'), []);
+    assert.equal(k.parseCustomId('voter:1', 'vote'), null);
+    assert.throws(() => k.customId('a', 'b:c'), RangeError);
+    assert.throws(() => k.customId('a', 'x'.repeat(100)), RangeError);
+  });
+
+  function fakeInteraction(kind: 'command' | 'button', opts: { name?: string; customId?: string; replied?: boolean; failReply?: boolean } = {}) {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const i = {
+      commandName: opts.name ?? '',
+      customId: opts.customId ?? '',
+      replied: opts.replied ?? false,
+      deferred: false,
+      isChatInputCommand: () => kind === 'command',
+      isAutocomplete: () => false,
+      isContextMenuCommand: () => false,
+      isButton: () => kind === 'button',
+      isAnySelectMenu: () => false,
+      isModalSubmit: () => false,
+      async reply(b: Record<string, unknown>) { if (opts.failReply) throw apiError(10062); calls.push(['reply', b]); },
+      async followUp(b: Record<string, unknown>) { calls.push(['followUp', b]); },
+    };
+    return { i, calls };
+  }
+
+  test('replySafely picks reply or followUp, ephemeral by default, never throws', async () => {
+    const a = fakeInteraction('command');
+    assert.equal(await k.replySafely(a.i, 'hi'), true);
+    assert.deepEqual(a.calls, [['reply', { content: 'hi', allowedMentions: k.NO_MENTIONS, flags: k.EPHEMERAL }]]);
+    const b = fakeInteraction('command', { replied: true });
+    await k.replySafely(b.i, { content: 'x' }, { ephemeral: false });
+    assert.deepEqual(b.calls, [['followUp', { content: 'x', allowedMentions: k.NO_MENTIONS }]]);
+    const c = fakeInteraction('command', { failReply: true });
+    assert.equal(await k.replySafely(c.i, 'hi'), false);
+  });
+
+  test('router dispatches by name and longest prefix, and answers errors', async () => {
+    const hits: string[] = [];
+    const errors: unknown[] = [];
+    const route = k.createInteractionRouter({
+      commands: { ping: () => { hits.push('ping'); }, boom: () => { throw new Error('boom'); } },
+      buttons: { 'a:': () => { hits.push('a'); }, 'a:b:': () => { hits.push('ab'); } },
+      onError: e => errors.push(e),
+      onUnhandled: () => hits.push('unhandled'),
+    });
+    await route(fakeInteraction('command', { name: 'ping' }).i as never);
+    await route(fakeInteraction('button', { customId: 'a:b:1' }).i as never);
+    await route(fakeInteraction('button', { customId: 'a:1' }).i as never);
+    await route(fakeInteraction('button', { customId: 'zzz' }).i as never);
+    const boom = fakeInteraction('command', { name: 'boom' });
+    await route(boom.i as never);
+    assert.deepEqual(hits, ['ping', 'ab', 'a', 'unhandled']);
+    assert.equal(errors.length, 1);
+    assert.equal(boom.calls[0]![1].content, 'Something went wrong.');
+  });
+
+  test('router ignores expired interactions', async () => {
+    const errors: unknown[] = [];
+    const route = k.createInteractionRouter({ commands: { x: () => { throw apiError(10062); } }, onError: e => errors.push(e) });
+    const it = fakeInteraction('command', { name: 'x' });
+    await route(it.i as never);
+    assert.equal(errors.length, 0);
+    assert.equal(it.calls.length, 0);
+  });
+
+  function fakeComponent(opts: { deferFails?: boolean } = {}) {
+    const edits: Array<{ content: string; components: unknown }> = [];
+    const original = [{ type: 1, components: [] }];
+    const i = {
+      message: {
+        components: original,
+        async edit(b: { content: string; components: unknown }) { edits.push(b); },
+      },
+      async deferUpdate() { if (opts.deferFails) throw apiError(10062); },
+    };
+    return { i, edits, original };
+  }
+
+  test('handleComponent: busy, result, components kept or cleared', async () => {
+    const f = fakeComponent({ deferFails: true });
+    const deferErrors: unknown[] = [];
+    const r = await k.handleComponent(f.i as never, {
+      run: async () => ({ text: 'Saved', components: 'keep' }),
+      errorText: 'Failed',
+      onDeferError: e => deferErrors.push(e),
+    });
+    assert.equal(r, 'done');
+    assert.equal(deferErrors.length, 1);
+    assert.deepEqual(f.edits.map(e => [e.content, e.components]), [['⏳ Working…', []], ['Saved', f.original]]);
+  });
+
+  test('handleComponent: failure shows the error and restores the components', async () => {
+    const f = fakeComponent();
+    const r = await k.handleComponent(f.i as never, {
+      busyText: 'Busy',
+      run: async () => { throw new Error('x'); },
+      errorText: err => `Failed: ${(err as Error).message}`,
+    });
+    assert.equal(r, 'failed');
+    assert.deepEqual(f.edits.at(-1), { content: 'Failed: x', components: f.original, allowedMentions: k.NO_MENTIONS });
+  });
+
+  test('promptModal shows clipped fields and returns the values, or null on timeout', async () => {
+    let shown: Record<string, unknown> | undefined;
+    const base = {
+      id: '42',
+      user: { id: '7' },
+      async showModal(m: Record<string, unknown>) { shown = m; },
+    };
+    const submit = { customId: 'modal:42', user: { id: '7' }, fields: { getTextInputValue: (id: string) => `v-${id}` } };
+    const ok = await k.promptModal(
+      { ...base, async awaitModalSubmit(o: { filter(s: unknown): boolean }) { assert.ok(o.filter(submit)); assert.ok(!o.filter({ ...submit, user: { id: '8' } })); return submit as never; } },
+      { title: 't'.repeat(60), fields: [{ id: 'note', label: 'Note', style: 'paragraph', value: 'x'.repeat(5000) }] },
+    );
+    assert.deepEqual(ok?.values, { note: 'v-note' });
+    assert.equal((shown!.title as string).length, 45);
+    const input = (shown!.components as Array<{ components: Array<Record<string, unknown>> }>)[0]!.components[0]!;
+    assert.equal(input.style, 2);
+    assert.equal((input.value as string).length, 4000);
+    const none = await k.promptModal({ ...base, async awaitModalSubmit() { throw new Error('time'); } }, { title: 't', fields: [] });
+    assert.equal(none, null);
+  });
+
+  test('registerCommands picks the guild or global route', async () => {
+    const puts: Array<[string, unknown]> = [];
+    const rest = { async put(route: string, o: { body: unknown }) { puts.push([route, o.body]); } };
+    await k.registerCommands(rest, { applicationId: 'A', guildId: 'G', commands: [{ toJSON: () => ({ name: 'x' }) }] });
+    await k.registerCommands(rest, { applicationId: 'A', commands: [{ name: 'y', ...k.EVERYWHERE }] });
+    assert.deepEqual(puts, [
+      ['/applications/A/guilds/G/commands', [{ name: 'x' }]],
+      ['/applications/A/commands', [{ name: 'y', integration_types: [0, 1], contexts: [0, 1, 2] }]],
+    ]);
+  });
+});
+
+describe('attachments', () => {
+  const att = (name: string, contentType: string, size: number) => ({ id: name, url: `https://cdn.discordapp.com/${name}`, name, contentType, size });
+
+  test('pickAttachments sorts by type, size and count', () => {
+    const msg = { attachments: new Map([['1', att('a.png', 'image/png', 10)], ['2', att('b.txt', 'text/plain', 10)], ['3', att('c.png', 'image/png', 999)], ['4', att('d.jpg', 'image/jpeg', 5)], ['5', att('e.webp', 'image/webp', 5)]]) };
+    const r = k.pickAttachments(msg, { accept: k.IMAGES, maxBytes: 100, max: 2 });
+    assert.deepEqual(r.accepted.map(a => a.name), ['a.png', 'd.jpg']);
+    assert.deepEqual(r.rejected.map(x => [x.attachment.name, x.reason]), [['b.txt', 'type'], ['c.png', 'size'], ['e.webp', 'count']]);
+    assert.equal(k.pickAttachments([att('a.png', 'image/png', 1)]).accepted.length, 1);
+  });
+
+  const fakeFetch = (status: number, body: Uint8Array, headers: Record<string, string> = {}) =>
+    (async () => new Response(status === 200 ? (body as unknown as BodyInit) : null, { status, headers })) as unknown as typeof fetch;
+
+  test('downloadAttachment checks host, size, type and status', async () => {
+    const png = new Uint8Array(50);
+    const ok = await k.downloadAttachment(att('a.png', 'image/png', 50), { maxBytes: 100, accept: k.IMAGES, fetch: fakeFetch(200, png, { 'content-type': 'image/png' }) });
+    assert.ok(ok.ok && ok.data.length === 50 && ok.contentType === 'image/png');
+    assert.deepEqual(await k.downloadAttachment('https://evil.example/a.png', { maxBytes: 100, fetch: fakeFetch(200, png) }), { ok: false, reason: 'host' });
+    assert.deepEqual(await k.downloadAttachment('http://cdn.discordapp.com/a.png', { maxBytes: 100, fetch: fakeFetch(200, png) }), { ok: false, reason: 'host' });
+    assert.deepEqual(await k.downloadAttachment(att('a.png', 'image/png', 500), { maxBytes: 100, fetch: fakeFetch(200, png) }), { ok: false, reason: 'too_large' });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 10, fetch: fakeFetch(200, png) }), { ok: false, reason: 'too_large' });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 100, accept: k.IMAGES, fetch: fakeFetch(200, png, { 'content-type': 'text/html' }) }), { ok: false, reason: 'unsupported' });
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 100, fetch: fakeFetch(404, png) }), { ok: false, reason: 'http', status: 404 });
+    const anyHost = await k.downloadAttachment('https://example.com/a', { maxBytes: 100, hosts: null, fetch: fakeFetch(200, png) });
+    assert.ok(anyHost.ok);
+  });
+
+  test('downloadAttachment reports network failures and timeouts', async () => {
+    const failing = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, fetch: failing }), { ok: false, reason: 'network' });
+    const hanging = ((_u: unknown, init: { signal: AbortSignal }) =>
+      new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))))) as unknown as typeof fetch;
+    assert.deepEqual(await k.downloadAttachment('https://cdn.discordapp.com/a', { maxBytes: 1, timeoutMs: 10, fetch: hanging }), { ok: false, reason: 'timeout' });
+  });
+});
+
+describe('history', () => {
+  /** A channel holding messages with IDs 1..n. Discord returns newest first. */
+  function fakeChannel(n: number) {
+    const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+    const calls: unknown[] = [];
+    const msg = (id: string) => ({ id, reference: null as null | { messageId?: string }, channel: undefined as unknown });
+    const channel = {
+      messages: {
+        async fetch(o: { limit: number; before?: string; after?: string } | string) {
+          calls.push(o);
+          if (typeof o === 'string') return msg(o);
+          let list = ids;
+          if (o.before) list = list.filter(id => BigInt(id) < BigInt(o.before!));
+          if (o.after) list = list.filter(id => BigInt(id) > BigInt(o.after!)).slice(0, o.limit);
+          else list = list.slice(-o.limit);
+          return new Map(list.reverse().map(id => [id, msg(id)]));
+        },
+      },
+    };
+    return { channel, calls, msg };
+  }
+
+  test('iterateMessages goes back newest first, page by page', async () => {
+    const f = fakeChannel(25);
+    const got: string[] = [];
+    for await (const m of k.iterateMessages(f.channel as unknown as Parameters<typeof k.iterateMessages<{ id: string }>>[0], { pageSize: 10 })) got.push(m.id);
+    assert.equal(got.length, 25);
+    assert.equal(got[0], '25');
+    assert.equal(got.at(-1), '1');
+    assert.equal(f.calls.length, 3);
+  });
+
+  test('iterateMessages goes forward oldest first from `after`, and stops at limit', async () => {
+    const f = fakeChannel(25);
+    const got: string[] = [];
+    for await (const m of k.iterateMessages(f.channel as unknown as Parameters<typeof k.iterateMessages<{ id: string }>>[0], { after: '5', pageSize: 10, limit: 12 })) got.push(m.id);
+    assert.deepEqual(got, ['6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17']);
+  });
+
+  test('fetchConversation adds the replied message and its context, oldest first', async () => {
+    const f = fakeChannel(40);
+    const message = { ...f.msg('40'), reference: { messageId: '10' }, channel: f.channel };
+    const r = await k.fetchConversation(message as unknown as Parameters<typeof k.fetchConversation>[0], { limit: 3, replyContext: 2 });
+    assert.deepEqual(r.messages.map(m => m.id), ['8', '9', '10', '37', '38', '39', '40']);
+    assert.equal(r.replyTo?.id, '10');
+  });
+});
+
+describe('util', () => {
+  test('rate limiter: window, gap, refund', () => {
+    let t = 0;
+    const rl = k.createRateLimiter({ max: 2, windowMs: 1000, minGapMs: 100, now: () => t });
+    assert.deepEqual(rl.reserve('a'), { ok: true });
+    t = 50;
+    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 50 });
+    t = 200;
+    assert.deepEqual(rl.reserve('a'), { ok: true });
+    t = 400;
+    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 600 });
+    assert.deepEqual(rl.reserve('b'), { ok: true });
+    rl.refund('a');
+    assert.deepEqual(rl.reserve('a'), { ok: true });
+    t = 1300;
+    assert.deepEqual(rl.reserve('a'), { ok: true });
+  });
+
+  test('rate limiter forgets the oldest keys', () => {
+    const rl = k.createRateLimiter({ max: 1, windowMs: 1000, maxKeys: 2, now: () => 0 });
+    rl.reserve('a');
+    rl.reserve('b');
+    rl.reserve('c');
+    assert.deepEqual(rl.reserve('a'), { ok: true });
+  });
+
+  test('keyed queue runs one at a time per key and survives failures', async () => {
+    const q = k.createKeyedQueue();
+    const order: string[] = [];
+    const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+    const a1 = q.run('a', async () => { await wait(20); order.push('a1'); });
+    const a2 = q.run('a', async () => { order.push('a2'); throw new Error('x'); });
+    const a3 = q.run('a', async () => { order.push('a3'); return 3; });
+    const b1 = q.run('b', async () => { order.push('b1'); });
+    await assert.rejects(a2);
+    assert.equal(await a3, 3);
+    await Promise.all([a1, b1]);
+    assert.deepEqual(order, ['b1', 'a1', 'a2', 'a3']);
+    await wait(0);
+    assert.equal(q.size, 0);
+  });
+});
+
+describe('lifecycle', () => {
+  test('logs client errors and destroys the client on a signal', async () => {
+    const handlers = new Map<string, (...a: unknown[]) => void>();
+    let destroyed = false;
+    const logs: string[] = [];
+    const client = { on: (e: string, h: (...a: unknown[]) => void) => handlers.set(e, h), destroy: async () => { destroyed = true; } };
+    let hooked = false;
+    const remove = k.installLifecycle(client, { log: m => logs.push(m), signals: ['SIGUSR2'], exit: false, onShutdown: () => { hooked = true; } });
+    handlers.get('error')!(new Error('x'));
+    process.emit('SIGUSR2', 'SIGUSR2');
+    await new Promise(r => setTimeout(r, 0));
+    remove();
+    assert.deepEqual(logs, ['discord client error']);
+    assert.ok(hooked && destroyed);
+  });
+});

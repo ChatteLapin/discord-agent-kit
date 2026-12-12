@@ -1,0 +1,84 @@
+/** Sending: long text in pieces, to a channel by ID, DMs, and the typing indicator. */
+import type { Client, Message, MessageCreateOptions, MessageReplyOptions } from 'discord.js';
+import { type SplitOptions } from './text.js';
+type AllowedMentions = MessageCreateOptions['allowedMentions'];
+export interface ChunkOptions extends SplitOptions {
+    /** Mention settings for every piece. Default: nobody is pinged. */
+    allowedMentions?: AllowedMentions;
+    /** Attachments sent with the first piece. */
+    files?: MessageCreateOptions['files'];
+    /** If the first piece is rejected with its files (too large, say), send it again without them. Default false. */
+    retryWithoutFiles?: boolean;
+    /** Pieces after the first: reply to the message again ("reply", default) or post plainly in the channel ("send"). */
+    continuation?: 'reply' | 'send';
+    /** Send as "@silent" (no push notification). Default false. */
+    silent?: boolean;
+}
+interface ReplyTarget {
+    reply(options: MessageReplyOptions): Promise<Message>;
+    channel: unknown;
+}
+/**
+ * Reply with long text, split into pieces. Nobody is pinged unless `allowedMentions` says so.
+ * The third argument may be a number (the piece size) for short calls.
+ */
+export declare function replyInChunks(message: ReplyTarget, content: string, opts?: number | ChunkOptions): Promise<Message[]>;
+interface SendableLike {
+    send(options: MessageCreateOptions): Promise<Message>;
+}
+/** Post long text to a channel, split into pieces. */
+export declare function sendInChunks(channel: SendableLike, content: string, opts?: number | ChunkOptions): Promise<Message[]>;
+/** Fetch a channel the bot can post in, or throw. */
+export declare function fetchSendableChannel(client: Client, channelId: string): Promise<SendableLike>;
+export interface SendToOptions {
+    /** "@silent": no push notification. Default false. */
+    silent?: boolean;
+    /** Ping only these users. Default: nobody (overridden by `allowedMentions` in the payload). */
+    mentionUsers?: string[];
+    /** Called when sending fails. The function then returns null instead of throwing. */
+    onError?: (err: unknown) => void;
+}
+/**
+ * Send to a channel by ID. Never throws: returns null on failure (after calling onError),
+ * so a notification failure does not stop the work that triggered it.
+ */
+export declare function sendTo(client: Client, channelId: string, payload: string | MessageCreateOptions, opts?: SendToOptions): Promise<Message | null>;
+export type DmResult = {
+    ok: true;
+    message: Message;
+} | {
+    ok: false;
+    code?: number;
+    error: unknown;
+};
+/** Send a DM. Never throws. `code` 50007 means the user does not accept DMs from the bot. */
+export declare function sendDM(user: {
+    send(options: MessageCreateOptions): Promise<Message>;
+}, payload: string | MessageCreateOptions): Promise<DmResult>;
+/** DM several users by ID. Returns how many DMs were delivered. */
+export declare function dmUsers(client: Client, userIds: readonly string[], payload: string | MessageCreateOptions): Promise<{
+    sent: number;
+    total: number;
+    failed: string[];
+}>;
+/**
+ * DM the author of a message; when DMs are closed (50007), reply in the channel instead.
+ * Returns where it went, or null when both failed.
+ */
+export declare function dmOrReply(message: {
+    author: {
+        send(o: MessageCreateOptions): Promise<Message>;
+    };
+    reply(o: MessageReplyOptions): Promise<Message>;
+}, dmPayload: string | MessageCreateOptions, replyPayload: string | MessageReplyOptions): Promise<'dm' | 'reply' | null>;
+/**
+ * Keep "Bot is typing…" visible until the returned stop function is called.
+ * Discord shows it for about 10 seconds per call, so it is sent again every 8 seconds; it stops by itself after maxMs.
+ */
+export declare function keepTyping(channel: {
+    sendTyping(): Promise<unknown>;
+}, opts?: {
+    everyMs?: number;
+    maxMs?: number;
+}): () => void;
+export {};
