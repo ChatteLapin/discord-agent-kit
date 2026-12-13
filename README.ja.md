@@ -7,7 +7,7 @@ AI エージェント (Claude Code など) に、決めた Discord のチャン�
 - **`discord-read`** (CLI、実行時の依存なし): 設定ファイルに書いたチャンネルの最近のメッセージを、Discord の REST API の `GET` だけで読む。gateway には繋がない。Discord に書き込むコードを持たない。
 - **`@chattelapin/discord-agent-kit/bot`**: discord.js の bot 用の部品。毎日動いている 2 つの bot から、何度も書き直されていたものを抜き出した。すぐ返信して作業の間その返信を書き換える・長い文を分ける・チャンネルや DM へ送る・ボタンやモーダルの扱い・添付を上限つきで読む・履歴を読む・回数の上限など。既定で誰にも通知しない (LLM の返事に `@everyone` が入っても鳴らない)。一覧は [README.md](README.md#bot-helpers)。
 - **`@chattelapin/discord-agent-kit/rest`**: gateway にも discord.js にも繋がずに、HTTP だけで Discord を使う部品。送るだけのサービスや、インタラクションを HTTP で受ける場合に使う。REST の窓口 (回数の上限を待つ・再試行・時間切れ・トークンを含まないエラー)・メッセージ・webhook・インタラクションの署名の検証と返事。部品の JSON (`/bot` の builder) はそのまま使える。一覧は [README.md](README.md#without-a-gateway-connection-rest)。
-- **`@chattelapin/discord-agent-kit/util`**: Discord と関係ない小道具。回数の上限・キーごとの順番待ち・処理中のキーを断る (ボタンの連打)・エラーの文・鍵のファイルを読む (600 より緩ければ断る)・状態ファイルを一度に書き換える (一時ファイル + rename、既定 600)・状態ファイルを読む (壊れていたら退避もできる)。
+- **`@chattelapin/discord-agent-kit/util`**: Discord と関係ない小道具。回数の上限 (時間の窓)・1 日などの決まった区切りの上限 (キーごと + 全体、まとめて取る・返す・保存して再起動をまたぐ)・キーごとの順番待ち・処理中のキーを断る (ボタンの連打)・エラーの文・鍵のファイルを読む (600 より緩ければ断る)・状態ファイルを一度に書き換える (一時ファイル + rename、既定 600)・状態ファイルを読む (壊れていたら退避もできる)。
 
 2 つは別の入口。読む道具は bot 用の部品も discord.js も読み込まない (テストで確かめている)。
 

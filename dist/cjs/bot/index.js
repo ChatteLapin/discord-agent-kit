@@ -27,7 +27,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
  * - interactions: customId, replySafely, createInteractionRouter, handleComponent, promptModal, registerCommands
  * - attachments: pickAttachments, downloadAttachment (size/type/time limits), describeDownloadFailure
  * - history: iterateMessages, fetchConversation
- * - util: createRateLimiter, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic(Sync), readJsonFile(Sync)
+ * - util: createRateLimiter, createQuota, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic(Sync), readJsonFile(Sync)
  * - lifecycle: installLifecycle (error listeners, clean shutdown)
  *
  * Messages never ping anyone unless the caller opts in.

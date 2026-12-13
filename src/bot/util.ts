@@ -1,5 +1,5 @@
 /**
- * Small utilities bots keep rewriting, with no Discord dependency: rate limits, per-key queues and
+ * Small utilities bots keep rewriting, with no Discord dependency: rate limits and quotas, per-key queues and
  * busy keys, error messages, reading secret files, and writing and reading small state files.
  */
 
@@ -68,6 +68,182 @@ export function createRateLimiter(opts: RateLimiterOptions): {
     reset(key) {
       if (key === undefined) hits.clear();
       else hits.delete(key);
+    },
+  };
+}
+
+export interface QuotaOptions {
+  /** Units each key may use in one period. */
+  max: number;
+  /** Units all keys together may use in one period. Default: no shared cap. */
+  totalMax?: number;
+  /**
+   * The period a time falls in, as a string (a day like "2026-12-13", say, cut wherever your day starts).
+   * When the value changes, a new period starts with nothing used.
+   */
+  periodOf: (now: number) => string;
+  /** When the period containing `now` ends, in ms. Optional; it only fills in `resetsAt`. */
+  periodEndsAt?: (now: number) => number;
+  /**
+   * Keys remembered at most, 1 or more (the least recently reserved are forgotten, and could reserve again).
+   * Forgetting a key never lowers the shared total. Default 10000.
+   */
+  maxKeys?: number;
+  /** Clock, for tests. */
+  now?: () => number;
+}
+
+export type QuotaReservation =
+  | { ok: true; period: string; /** Units this key can still take (the smaller of its own and the shared). */ remaining: number; resetsAt?: number }
+  | { ok: false; /** Which limit refused: the key's own or the shared total. */ reason: 'key' | 'total'; period: string; remaining: number; resetsAt?: number };
+
+/** What `snapshot()` returns and `restore()` takes: plain JSON, only the current period. */
+export interface QuotaState {
+  v: 1;
+  period: string;
+  total: number;
+  keys: Record<string, number>;
+}
+
+export interface Quota {
+  /**
+   * Take `cost` units (default 1) for `key` if both its own limit and the shared total allow it. A refused
+   * reservation takes nothing. Synchronous, so two callers cannot both take the last unit.
+   */
+  reserve(key: string, opts?: { cost?: number }): QuotaReservation;
+  /**
+   * Give back `n` units that `key` reserved, to its count and to the total. Never goes below zero, and only
+   * what the key still holds comes back. `period` is the one from the reservation (required, so work that
+   * ends after midnight cannot give back units of the new period): a refund for an ended period does nothing.
+   */
+  refund(key: string, n: number, opts: { period: string }): void;
+  /** Units `key` can still take in the current period. */
+  remaining(key: string): number;
+  /** The current period's use, to save (with writeFileAtomic, say). */
+  snapshot(): QuotaState;
+  /**
+   * Load a saved state. For the current period it is merged with what was used since start (the larger
+   * count wins, per key and for the total), so calling it late never lowers the counts. A state from any
+   * other period is ignored (periods are only compared for equality: a clock set back also ignores it).
+   * A malformed state throws a TypeError and changes nothing; the caller decides whether to start empty or stop.
+   * Keys come back in the saved order, except that JSON objects put integer-like keys ("42") first.
+   */
+  restore(state: unknown): void;
+  /** Forget one key's use (the shared total stays as it is), or everything. */
+  reset(key?: string): void;
+}
+
+/**
+ * Fixed-period quotas per key, with an optional shared total: "6 a day per user, 60 a day in all", where the
+ * day is a fixed period, not a sliding window (use createRateLimiter for that). The state can be saved and
+ * restored, so a restart does not reset the counts.
+ *
+ * ```ts
+ * const quota = createQuota({ max: 6, totalMax: 60, periodOf: t => businessDay(t) });
+ * quota.restore(await readJsonFile(file, { empty: () => quota.snapshot() }));
+ * const r = quota.reserve(userId, { cost: images.length });
+ * if (!r.ok) return refuse(r.reason, r.remaining);
+ * try {
+ *   await writeFileAtomic(file, JSON.stringify(quota.snapshot()));
+ * } catch {
+ *   quota.refund(userId, images.length, { period: r.period });
+ *   return refuse('unavailable');   // do not let an uncounted call through
+ * }
+ * ```
+ */
+export function createQuota(opts: QuotaOptions): Quota {
+  const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  if (!isCount(opts.max)) throw new RangeError('createQuota: max must be a non-negative integer');
+  if (opts.totalMax !== undefined && !isCount(opts.totalMax)) throw new RangeError('createQuota: totalMax must be a non-negative integer');
+  if (opts.maxKeys !== undefined && (!isCount(opts.maxKeys) || opts.maxKeys < 1)) throw new RangeError('createQuota: maxKeys must be a positive integer');
+  const now = opts.now ?? Date.now;
+  const maxKeys = opts.maxKeys ?? 10000;
+  const totalMax = opts.totalMax ?? Infinity;
+  let period: string | undefined;
+  let total = 0;
+  const used = new Map<string, number>(); // insertion order = recency of reservation
+
+  // Move to the current period, clearing the counts when it changed.
+  const current = (): { period: string; t: number } => {
+    const t = now();
+    const p = opts.periodOf(t);
+    if (p !== period) {
+      period = p;
+      total = 0;
+      used.clear();
+    }
+    return { period: p, t };
+  };
+  const left = (key: string): number => Math.max(0, Math.min(opts.max - (used.get(key) ?? 0), totalMax - total));
+  const forgetOldest = (): void => {
+    while (used.size > maxKeys) used.delete(used.keys().next().value as string);
+  };
+
+  return {
+    reserve(key, { cost = 1 } = {}) {
+      if (!Number.isInteger(cost) || cost < 1) throw new RangeError('quota.reserve: cost must be a positive integer');
+      const { period: p, t } = current();
+      const resetsAt = opts.periodEndsAt?.(t);
+      const base = resetsAt === undefined ? { period: p } : { period: p, resetsAt };
+      const mine = used.get(key) ?? 0;
+      if (mine + cost > opts.max) return { ok: false, reason: 'key', ...base, remaining: left(key) };
+      if (total + cost > totalMax) return { ok: false, reason: 'total', ...base, remaining: left(key) };
+      used.delete(key);
+      used.set(key, mine + cost);
+      total += cost;
+      forgetOldest();
+      return { ok: true, ...base, remaining: left(key) };
+    },
+    refund(key, n, { period: of }) {
+      if (!Number.isInteger(n) || n < 0) throw new RangeError('quota.refund: n must be a non-negative integer');
+      const { period: p } = current();
+      if (of !== p) return;
+      const mine = used.get(key) ?? 0;
+      // Only what the key still holds comes back, so a refund for a forgotten key never frees shared units.
+      const back = Math.min(n, mine);
+      if (mine - back === 0) used.delete(key);
+      else used.set(key, mine - back);
+      total = Math.max(0, total - back);
+    },
+    remaining(key) {
+      current();
+      return left(key);
+    },
+    snapshot() {
+      const { period: p } = current();
+      return { v: 1, period: p, total, keys: Object.fromEntries(used) };
+    },
+    restore(state) {
+      const s = state as Partial<QuotaState> | null;
+      if (typeof s !== 'object' || s === null || Array.isArray(s)) throw new TypeError('quota.restore: state is not an object');
+      if (s.v !== 1) throw new TypeError('quota.restore: unknown state version');
+      if (typeof s.period !== 'string') throw new TypeError('quota.restore: period is not a string');
+      if (!isCount(s.total)) throw new TypeError('quota.restore: total is not a non-negative integer');
+      if (typeof s.keys !== 'object' || s.keys === null || Array.isArray(s.keys)) throw new TypeError('quota.restore: keys is not an object');
+      const entries = Object.entries(s.keys as Record<string, unknown>);
+      for (const [, n] of entries) if (!isCount(n)) throw new TypeError('quota.restore: a key count is not a non-negative integer');
+      const { period: p } = current();
+      if (s.period !== p) return; // saved in another period: nothing carries over
+      let sum = 0;
+      const merged = new Map<string, number>();
+      for (const [key, n] of entries as [string, number][]) {
+        sum += n;
+        const m = Math.max(n, used.get(key) ?? 0);
+        if (m > 0) merged.set(key, m);
+      }
+      for (const [key, n] of used) if (!merged.has(key)) merged.set(key, n); // reserved since start: most recent
+      used.clear();
+      for (const [key, n] of merged) used.set(key, n);
+      total = Math.max(total, s.total, sum); // a total below the keys' sum is read on the safe side
+      forgetOldest();
+    },
+    reset(key) {
+      if (key === undefined) {
+        used.clear();
+        total = 0;
+      } else {
+        used.delete(key);
+      }
     },
   };
 }
