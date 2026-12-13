@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- util: `retryWhileRefused(fn, opts)` runs `fn` again only while the connection is refused (2, 4, 8, 10, 10 s by default), for calls to a service that restarts now and then. A refused connection never reached the server, so this is safe for a POST too; any other error (timeout, 5xx, reset) is passed on at once. `isConnectionRefused(err)` is the check it uses, looking through `cause` and `AggregateError`.
+
 ## 0.5.0 — 2026-12-13
 
 - util: `createQuota({ max, totalMax?, periodOf })` for fixed-period limits ("6 a day per user, 60 a day in all"). `reserve(key, { cost })` takes several units at once and checks both limits (a refusal says which, takes nothing, and tells how many remain); `refund(key, n, { period })` gives units back to both, never below zero and not across periods (`period` is required, so work ending after the period changed cannot give back new units); `snapshot()` / `restore()` save the current period as plain JSON so restarts keep the counts (`restore` merges with use since start, larger wins; a malformed state throws). Unlike `createRateLimiter` there is no `at` override and refusals carry `reason` / `resetsAt` instead of `retryAfterMs`.

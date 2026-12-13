@@ -1,6 +1,7 @@
 /**
  * Small utilities bots keep rewriting, with no Discord dependency: rate limits and quotas, per-key queues and
- * busy keys, error messages, reading secret files, and writing and reading small state files.
+ * busy keys, error messages, reading secret files, writing and reading small state files, and retrying while a
+ * connection is refused.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from 'node:fs';
@@ -495,4 +496,79 @@ function corruptToEmpty(path, movedTo, error, opts) {
         // a failing logger does not change the result
     }
     return opts.empty();
+}
+/**
+ * True when `err` says the connection was refused (`ECONNREFUSED`): nothing was listening, so the request never
+ * reached the server. Looks at `err.code`, then through `cause` and `AggregateError.errors` (fetch wraps the
+ * socket error in `cause`; a host with several addresses gives an AggregateError).
+ */
+export function isConnectionRefused(err) {
+    const seen = new Set();
+    const visit = (e, depth) => {
+        if (e === null || typeof e !== 'object' || depth > 4 || seen.has(e))
+            return false;
+        seen.add(e);
+        const x = e;
+        if (x.code === 'ECONNREFUSED')
+            return true;
+        if (Array.isArray(x.errors) && x.errors.some(inner => visit(inner, depth + 1)))
+            return true;
+        return visit(x.cause, depth + 1);
+    };
+    return visit(err, 0);
+}
+/**
+ * Run `fn`, and run it again only while the connection is refused, waiting a little longer each time.
+ * For calls to a service that restarts now and then (a local API during a deploy, say): a refused connection
+ * means the request never arrived, so trying again is safe even for a POST. Any other error (a timeout, a 5xx,
+ * a reset) is passed on at once, because the server may already have acted on the request. After the last try
+ * the last error is passed on as is. Keep `fn` to a single request: if it makes several, an earlier one that
+ * succeeded is sent again when a later one is refused.
+ *
+ * ```ts
+ * await retryWhileRefused(() => fetch('http://127.0.0.1:3000/events', { method: 'POST', body }), {
+ *   onRetry: ({ attempt, waitMs }) => console.warn(`API not up (try ${attempt}), retrying in ${waitMs} ms`),
+ * });
+ * ```
+ */
+export async function retryWhileRefused(fn, opts = {}) {
+    const num = (v, d) => (v !== undefined && Number.isFinite(v) ? v : d);
+    const attempts = Math.max(1, Math.floor(num(opts.attempts, 6)));
+    const firstDelay = Math.max(0, num(opts.delayMs, 2000));
+    const maxDelay = Math.max(0, num(opts.maxDelayMs, 10000));
+    const isRetryable = opts.isRetryable ?? isConnectionRefused;
+    const sleep = opts.sleep ?? abortableSleep;
+    for (let attempt = 1;; attempt++) {
+        opts.signal?.throwIfAborted();
+        try {
+            return await fn(attempt);
+        }
+        catch (err) {
+            if (attempt >= attempts || !isRetryable(err))
+                throw err;
+            const waitMs = Math.min(firstDelay * 2 ** (attempt - 1), maxDelay);
+            try {
+                opts.onRetry?.({ attempt, waitMs, error: err });
+            }
+            catch {
+                // a failing logger does not stop the retries
+            }
+            await sleep(waitMs, opts.signal);
+        }
+    }
+}
+function abortableSleep(ms, signal) {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted)
+            return reject(signal.reason);
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener('abort', onAbort, { once: true });
+    });
 }
