@@ -35,4 +35,10 @@ export async function usage(client: Client, message: Message, button: ButtonInte
   for await (const m of k.iterateMessages(channel, { limit: 10 })) m.content.toString();
   const conv = await k.fetchConversation(message);
   conv.messages[0]?.content.toString();
+  const quota = k.createQuota({ max: 6, totalMax: 60, periodOf: t => new Date(t).toISOString().slice(0, 10) });
+  quota.restore(await k.readJsonFile<unknown>('quota.json', { empty: () => quota.snapshot() }));
+  const r = quota.reserve(message.author.id, { cost: 2 });
+  if (!r.ok) await k.replyQuietly(message, r.reason === 'key' ? `left: ${r.remaining}` : 'busy today');
+  else quota.refund(message.author.id, 2, { period: r.period });
+  await k.writeFileAtomic('quota.json', JSON.stringify(quota.snapshot()));
 }

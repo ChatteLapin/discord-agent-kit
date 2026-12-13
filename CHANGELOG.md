@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- util: `createQuota({ max, totalMax?, periodOf })` for fixed-period limits ("6 a day per user, 60 a day in all"). `reserve(key, { cost })` takes several units at once and checks both limits (a refusal says which, takes nothing, and tells how many remain); `refund(key, n, { period })` gives units back to both, never below zero and not across periods (`period` is required, so work ending after the period changed cannot give back new units); `snapshot()` / `restore()` save the current period as plain JSON so restarts keep the counts (`restore` merges with use since start, larger wins; a malformed state throws). Unlike `createRateLimiter` there is no `at` override and refusals carry `reason` / `resetsAt` instead of `retryAfterMs`.
+
 ## 0.4.1 — 2026-12-13
 
 - util: `writeFileAtomic` now runs writes to the same path one after another, in call order. Before, two quick writes could finish out of order and leave the older contents in place.

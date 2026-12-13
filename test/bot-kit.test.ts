@@ -855,3 +855,128 @@ describe('v0.4.1: write order and sync variants', async () => {
     assert.ok(seen[0]!.movedTo && existsSync(seen[0]!.movedTo));
   });
 });
+
+describe('createQuota', () => {
+  const day = (t: number) => String(Math.floor(t / 1000));
+  const end = (t: number) => (Math.floor(t / 1000) + 1) * 1000;
+
+  test('per-key and shared limits, with cost; a refusal takes nothing', () => {
+    let t = 0;
+    const q = k.createQuota({ max: 3, totalMax: 4, periodOf: day, periodEndsAt: end, now: () => t });
+    assert.deepEqual(q.reserve('a', { cost: 2 }), { ok: true, period: '0', resetsAt: 1000, remaining: 1 });
+    assert.deepEqual(q.reserve('a', { cost: 2 }), { ok: false, reason: 'key', period: '0', resetsAt: 1000, remaining: 1 });
+    assert.deepEqual(q.reserve('b', { cost: 2 }), { ok: true, period: '0', resetsAt: 1000, remaining: 0 });
+    assert.equal(q.remaining('a'), 0);
+    assert.deepEqual(q.reserve('c'), { ok: false, reason: 'total', period: '0', resetsAt: 1000, remaining: 0 });
+    t = 1500;
+    assert.deepEqual(q.reserve('a', { cost: 3 }), { ok: true, period: '1', resetsAt: 2000, remaining: 0 });
+    assert.equal(q.remaining('c'), 1);
+  });
+
+  test('without totalMax or periodEndsAt', () => {
+    const q = k.createQuota({ max: 1, periodOf: () => 'p' });
+    assert.deepEqual(q.reserve('a'), { ok: true, period: 'p', remaining: 0 });
+    assert.deepEqual(q.reserve('b'), { ok: true, period: 'p', remaining: 0 });
+  });
+
+  test('refund gives back to the key and the total, never below zero, not across periods', () => {
+    let t = 0;
+    const q = k.createQuota({ max: 2, totalMax: 2, periodOf: day, now: () => t });
+    const r = q.reserve('a', { cost: 2 });
+    assert.ok(r.ok);
+    q.refund('a', 5, { period: r.period });
+    assert.deepEqual(q.snapshot(), { v: 1, period: '0', total: 0, keys: {} });
+    q.refund('b', 3, { period: '0' }); // never reserved: frees nothing
+    q.reserve('a', { cost: 2 });
+    assert.equal(q.reserve('b').ok, false);
+    t = 1000;
+    q.reserve('a');
+    q.refund('a', 1, { period: '0' }); // the old period's refund does nothing
+    assert.deepEqual(q.snapshot(), { v: 1, period: '1', total: 1, keys: { a: 1 } });
+  });
+
+  test('snapshot and restore round-trip as JSON; an earlier period starts empty', () => {
+    let t = 0;
+    const q1 = k.createQuota({ max: 5, totalMax: 9, periodOf: day, now: () => t });
+    q1.reserve('a', { cost: 2 });
+    q1.reserve('b');
+    const saved = JSON.parse(JSON.stringify(q1.snapshot()));
+    const q2 = k.createQuota({ max: 5, totalMax: 9, periodOf: day, now: () => t });
+    q2.restore(saved);
+    assert.equal(q2.remaining('a'), 3);
+    assert.deepEqual(q2.snapshot(), saved);
+    t = 1000;
+    const q3 = k.createQuota({ max: 5, periodOf: day, now: () => t });
+    q3.restore(saved);
+    assert.deepEqual(q3.snapshot(), { v: 1, period: '1', total: 0, keys: {} });
+  });
+
+  test('restore throws on a malformed state and changes nothing', () => {
+    const q = k.createQuota({ max: 5, periodOf: () => 'p' });
+    q.reserve('a');
+    const bad = [null, [], 'x', { v: 2, period: 'p', total: 0, keys: {} }, { v: 1, period: 1, total: 0, keys: {} },
+      { v: 1, period: 'p', total: -1, keys: {} }, { v: 1, period: 'p', total: 0, keys: [] },
+      { v: 1, period: 'p', total: 1, keys: { a: 1.5 } }, { v: 1, period: 'p', total: 1, keys: { a: '1' } }];
+    for (const s of bad) assert.throws(() => q.restore(s), TypeError);
+    assert.deepEqual(q.snapshot(), { v: 1, period: 'p', total: 1, keys: { a: 1 } });
+  });
+
+  test('restore reads a total below the keys sum on the safe side, keeps maxKeys, and survives __proto__', () => {
+    const q = k.createQuota({ max: 5, totalMax: 10, maxKeys: 2, periodOf: () => 'p' });
+    q.restore(JSON.parse('{"v":1,"period":"p","total":1,"keys":{"a":2,"__proto__":3,"c":4}}'));
+    const s = q.snapshot();
+    assert.equal(s.total, 9);
+    assert.deepEqual(Object.keys(s.keys), ['__proto__', 'c']);
+    assert.equal(q.remaining('a'), 1); // forgotten key: own limit back, shared total kept
+  });
+
+  test('maxKeys forgets the least recently reserved but keeps the total', () => {
+    const q = k.createQuota({ max: 1, totalMax: 3, maxKeys: 2, periodOf: () => 'p' });
+    q.reserve('a');
+    q.reserve('b');
+    q.reserve('c');
+    assert.deepEqual(q.reserve('a'), { ok: false, reason: 'total', period: 'p', remaining: 0 });
+  });
+
+  test('reset, and invalid arguments', () => {
+    const q = k.createQuota({ max: 2, totalMax: 3, periodOf: () => 'p' });
+    q.reserve('a', { cost: 2 });
+    q.reset('a');
+    assert.equal(q.remaining('a'), 1); // own count cleared, shared total stays
+    q.reset();
+    assert.equal(q.remaining('a'), 2);
+    assert.throws(() => q.reserve('a', { cost: 0 }), RangeError);
+    assert.throws(() => q.reserve('a', { cost: 1.5 }), RangeError);
+    assert.throws(() => q.refund('a', -1, { period: 'p' }), RangeError);
+    assert.throws(() => k.createQuota({ max: 1, maxKeys: 0, periodOf: () => 'p' }), RangeError);
+    assert.throws(() => k.createQuota({ max: -1, periodOf: () => 'p' }), RangeError);
+    assert.throws(() => k.createQuota({ max: 1, totalMax: 0.5, periodOf: () => 'p' }), RangeError);
+  });
+
+  test('restore after reservations merges (the larger count wins) and never lowers the counts', () => {
+    const q = k.createQuota({ max: 5, totalMax: 20, periodOf: () => 'p' });
+    q.reserve('a', { cost: 4 });
+    q.reserve('b', { cost: 1 });
+    q.restore({ v: 1, period: 'p', total: 3, keys: { a: 1, c: 2 } });
+    assert.deepEqual(q.snapshot(), { v: 1, period: 'p', total: 5, keys: { a: 4, c: 2, b: 1 } });
+    q.restore({ v: 1, period: 'p', total: 12, keys: { b: 3 } });
+    assert.equal(q.snapshot().total, 12);
+    assert.equal(q.remaining('b'), 2);
+    q.restore({ v: 1, period: 'other', total: 0, keys: {} }); // another period: ignored
+    assert.equal(q.snapshot().total, 12);
+  });
+
+  test('a key forgotten by maxKeys cannot free shared units by refund', () => {
+    const q = k.createQuota({ max: 2, totalMax: 4, maxKeys: 1, periodOf: () => 'p' });
+    q.reserve('a', { cost: 2 });
+    q.reserve('b', { cost: 2 }); // forgets a
+    q.refund('a', 2, { period: 'p' });
+    assert.deepEqual(q.snapshot(), { v: 1, period: 'p', total: 4, keys: { b: 2 } });
+  });
+
+  test('zero limits and a cost above the limit are refused', () => {
+    assert.deepEqual(k.createQuota({ max: 0, periodOf: () => 'p' }).reserve('a'), { ok: false, reason: 'key', period: 'p', remaining: 0 });
+    assert.deepEqual(k.createQuota({ max: 3, totalMax: 0, periodOf: () => 'p' }).reserve('a'), { ok: false, reason: 'total', period: 'p', remaining: 0 });
+    assert.deepEqual(k.createQuota({ max: 3, periodOf: () => 'p' }).reserve('a', { cost: 4 }), { ok: false, reason: 'key', period: 'p', remaining: 3 });
+  });
+});

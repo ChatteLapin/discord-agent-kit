@@ -1,5 +1,5 @@
 /**
- * Small utilities bots keep rewriting, with no Discord dependency: rate limits, per-key queues and
+ * Small utilities bots keep rewriting, with no Discord dependency: rate limits and quotas, per-key queues and
  * busy keys, error messages, reading secret files, and writing and reading small state files.
  */
 /** `err.message` for an Error, otherwise `String(err)`. */
@@ -31,6 +31,95 @@ export declare function createRateLimiter(opts: RateLimiterOptions): {
     refund(key: string): void;
     reset(key?: string): void;
 };
+export interface QuotaOptions {
+    /** Units each key may use in one period. */
+    max: number;
+    /** Units all keys together may use in one period. Default: no shared cap. */
+    totalMax?: number;
+    /**
+     * The period a time falls in, as a string (a day like "2026-12-13", say, cut wherever your day starts).
+     * When the value changes, a new period starts with nothing used.
+     */
+    periodOf: (now: number) => string;
+    /** When the period containing `now` ends, in ms. Optional; it only fills in `resetsAt`. */
+    periodEndsAt?: (now: number) => number;
+    /**
+     * Keys remembered at most, 1 or more (the least recently reserved are forgotten, and could reserve again).
+     * Forgetting a key never lowers the shared total. Default 10000.
+     */
+    maxKeys?: number;
+    /** Clock, for tests. */
+    now?: () => number;
+}
+export type QuotaReservation = {
+    ok: true;
+    period: string; /** Units this key can still take (the smaller of its own and the shared). */
+    remaining: number;
+    resetsAt?: number;
+} | {
+    ok: false; /** Which limit refused: the key's own or the shared total. */
+    reason: 'key' | 'total';
+    period: string;
+    remaining: number;
+    resetsAt?: number;
+};
+/** What `snapshot()` returns and `restore()` takes: plain JSON, only the current period. */
+export interface QuotaState {
+    v: 1;
+    period: string;
+    total: number;
+    keys: Record<string, number>;
+}
+export interface Quota {
+    /**
+     * Take `cost` units (default 1) for `key` if both its own limit and the shared total allow it. A refused
+     * reservation takes nothing. Synchronous, so two callers cannot both take the last unit.
+     */
+    reserve(key: string, opts?: {
+        cost?: number;
+    }): QuotaReservation;
+    /**
+     * Give back `n` units that `key` reserved, to its count and to the total. Never goes below zero, and only
+     * what the key still holds comes back. `period` is the one from the reservation (required, so work that
+     * ends after midnight cannot give back units of the new period): a refund for an ended period does nothing.
+     */
+    refund(key: string, n: number, opts: {
+        period: string;
+    }): void;
+    /** Units `key` can still take in the current period. */
+    remaining(key: string): number;
+    /** The current period's use, to save (with writeFileAtomic, say). */
+    snapshot(): QuotaState;
+    /**
+     * Load a saved state. For the current period it is merged with what was used since start (the larger
+     * count wins, per key and for the total), so calling it late never lowers the counts. A state from any
+     * other period is ignored (periods are only compared for equality: a clock set back also ignores it).
+     * A malformed state throws a TypeError and changes nothing; the caller decides whether to start empty or stop.
+     * Keys come back in the saved order, except that JSON objects put integer-like keys ("42") first.
+     */
+    restore(state: unknown): void;
+    /** Forget one key's use (the shared total stays as it is), or everything. */
+    reset(key?: string): void;
+}
+/**
+ * Fixed-period quotas per key, with an optional shared total: "6 a day per user, 60 a day in all", where the
+ * day is a fixed period, not a sliding window (use createRateLimiter for that). The state can be saved and
+ * restored, so a restart does not reset the counts.
+ *
+ * ```ts
+ * const quota = createQuota({ max: 6, totalMax: 60, periodOf: t => businessDay(t) });
+ * quota.restore(await readJsonFile(file, { empty: () => quota.snapshot() }));
+ * const r = quota.reserve(userId, { cost: images.length });
+ * if (!r.ok) return refuse(r.reason, r.remaining);
+ * try {
+ *   await writeFileAtomic(file, JSON.stringify(quota.snapshot()));
+ * } catch {
+ *   quota.refund(userId, images.length, { period: r.period });
+ *   return refuse('unavailable');   // do not let an uncounted call through
+ * }
+ * ```
+ */
+export declare function createQuota(opts: QuotaOptions): Quota;
 /** Run tasks one at a time per key (a channel or a user, say); different keys run in parallel. */
 export declare function createKeyedQueue(): {
     run<T>(key: string, task: () => Promise<T>): Promise<T>;
