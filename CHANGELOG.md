@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.1 — 2026-12-13
+
 - util: `retryWhileRefused(fn, opts)` runs `fn` again only while the connection is refused (2, 4, 8, 10, 10 s by default), for calls to a service that restarts now and then. A refused connection never reached the server, so this is safe for a POST too; any other error (timeout, 5xx, reset) is passed on at once. `isConnectionRefused(err)` is the check it uses, looking through `cause` and `AggregateError`.
 
 ## 0.5.0 — 2026-12-13

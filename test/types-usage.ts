@@ -41,4 +41,8 @@ export async function usage(client: Client, message: Message, button: ButtonInte
   if (!r.ok) await k.replyQuietly(message, r.reason === 'key' ? `left: ${r.remaining}` : 'busy today');
   else quota.refund(message.author.id, 2, { period: r.period });
   await k.writeFileAtomic('quota.json', JSON.stringify(quota.snapshot()));
+  const res = await k.retryWhileRefused(() => fetch('http://127.0.0.1:3000/events', { method: 'POST' }), {
+    onRetry: ({ attempt, waitMs, error }) => console.warn(attempt, waitMs, k.isConnectionRefused(error)),
+  });
+  res.status.toFixed();
 }
