@@ -980,3 +980,87 @@ describe('createQuota', () => {
     assert.deepEqual(k.createQuota({ max: 3, periodOf: () => 'p' }).reserve('a', { cost: 4 }), { ok: false, reason: 'key', period: 'p', remaining: 3 });
   });
 });
+
+describe('retryWhileRefused', () => {
+  const refused = () => Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:3000'), { code: 'ECONNREFUSED' });
+
+  test('isConnectionRefused looks through code, cause and AggregateError', () => {
+    assert.equal(k.isConnectionRefused(refused()), true);
+    // fetch: TypeError('fetch failed') with the socket error in cause; several addresses give an AggregateError
+    assert.equal(k.isConnectionRefused(new TypeError('fetch failed', { cause: refused() })), true);
+    assert.equal(k.isConnectionRefused(new TypeError('fetch failed', { cause: new AggregateError([new Error('x'), refused()]) })), true);
+    assert.equal(k.isConnectionRefused(Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' })), true);
+    assert.equal(k.isConnectionRefused(Object.assign(new Error('reset'), { code: 'ECONNRESET' })), false);
+    assert.equal(k.isConnectionRefused(new Error('ECONNREFUSED in the text only')), false);
+    assert.equal(k.isConnectionRefused('ECONNREFUSED'), false);
+    assert.equal(k.isConnectionRefused(null), false);
+    const loop: { code?: string; cause?: unknown } = {};
+    loop.cause = loop;
+    assert.equal(k.isConnectionRefused(loop), false);
+  });
+
+  test('retries only refused connections, with growing waits', async () => {
+    const waits: number[] = [];
+    const seen: number[] = [];
+    const result = await k.retryWhileRefused(async attempt => {
+      seen.push(attempt);
+      if (attempt < 4) throw refused();
+      return 'ok';
+    }, { sleep: async ms => { waits.push(ms); }, onRetry: () => { throw new Error('logger broke'); } });
+    assert.equal(result, 'ok');
+    assert.deepEqual(seen, [1, 2, 3, 4]);
+    assert.deepEqual(waits, [2000, 4000, 8000]);
+  });
+
+  test('gives up after the last try with the last error, capped waits', async () => {
+    const waits: number[] = [];
+    const retries: number[] = [];
+    let calls = 0;
+    await assert.rejects(
+      k.retryWhileRefused(async () => { calls++; throw refused(); }, {
+        sleep: async ms => { waits.push(ms); },
+        onRetry: ({ attempt }) => { retries.push(attempt); },
+      }),
+      (err: unknown) => (err as { code?: string }).code === 'ECONNREFUSED',
+    );
+    assert.equal(calls, 6);
+    assert.deepEqual(waits, [2000, 4000, 8000, 10000, 10000]);
+    assert.deepEqual(retries, [1, 2, 3, 4, 5]);
+  });
+
+  test('passes other errors on at once', async () => {
+    let calls = 0;
+    const timeout = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+    await assert.rejects(
+      k.retryWhileRefused(async () => { calls++; throw timeout; }, { sleep: async () => {} }),
+      timeout,
+    );
+    assert.equal(calls, 1);
+  });
+
+  test('custom options and abort', async () => {
+    let calls = 0;
+    await assert.rejects(
+      k.retryWhileRefused(async () => { calls++; throw new Error('busy'); }, {
+        attempts: 2, delayMs: 1, isRetryable: e => (e as Error).message === 'busy',
+      }),
+      /busy/,
+    );
+    assert.equal(calls, 2);
+
+    calls = 0;
+    await assert.rejects(k.retryWhileRefused(async () => { calls++; throw refused(); }, { attempts: 1 }));
+    assert.equal(calls, 1);
+    calls = 0;
+    await assert.rejects(k.retryWhileRefused(async () => { calls++; throw refused(); }, { attempts: Number.NaN, delayMs: 0 }));
+    assert.equal(calls, 6); // NaN falls back to the default instead of retrying forever
+
+    const ac = new AbortController();
+    const reason = new Error('shutting down');
+    const p = k.retryWhileRefused(async () => { throw refused(); }, { signal: ac.signal, delayMs: 60_000 });
+    setTimeout(() => ac.abort(reason), 5);
+    await assert.rejects(p, (err: unknown) => err === reason);
+
+    await assert.rejects(k.retryWhileRefused(async () => 1, { signal: AbortSignal.abort(reason) }), (err: unknown) => err === reason);
+  });
+});

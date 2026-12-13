@@ -22,6 +22,8 @@ const reader = fromHere('@chattelapin/discord-agent-kit/reader');
 assert.deepEqual(bot.splitForDiscord('a b', 1900), ['a b']);
 assert.equal(typeof rest.createDiscordRest, 'function');
 assert.equal(typeof util.createKeyedQueue, 'function');
+assert.equal(typeof util.retryWhileRefused, 'function');
+assert.equal(util.isConnectionRefused({ code: 'ECONNREFUSED' }), true);
 assert.equal(typeof reader.main, 'function');
 assert.match(require.resolve('@chattelapin/discord-agent-kit/bot', { paths: [here] }), /dist[\\/]cjs[\\/]bot[\\/]index\.js$/);
 console.log('require: ok');

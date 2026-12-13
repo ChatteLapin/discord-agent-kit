@@ -11,7 +11,7 @@
  * - interactions: customId, replySafely, createInteractionRouter, handleComponent, promptModal, registerCommands
  * - attachments: pickAttachments, downloadAttachment (size/type/time limits), describeDownloadFailure
  * - history: iterateMessages, fetchConversation
- * - util: createRateLimiter, createQuota, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic(Sync), readJsonFile(Sync)
+ * - util: createRateLimiter, createQuota, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic(Sync), readJsonFile(Sync), retryWhileRefused, isConnectionRefused
  * - lifecycle: installLifecycle (error listeners, clean shutdown)
  *
  * Messages never ping anyone unless the caller opts in.

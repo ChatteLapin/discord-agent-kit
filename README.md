@@ -33,7 +33,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g github:ChatteLapin/discord-agent-kit#v0.2.0
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
 ```
 
 Put the bot token in a file only you can read:
@@ -138,7 +138,7 @@ client.on('messageCreate', async message => {
 | Process | `installLifecycle` (client error listeners, destroy on SIGINT/SIGTERM), `createRateLimiter` (sliding window), `createQuota` (fixed periods such as a day, per key plus an optional shared total; multi-unit reserve, refund, snapshot/restore to survive restarts), `createKeyedQueue` (waits), `createBusyKeys` (refuses while busy: double clicks) |
 | Files | `readSecretFile` (refuses token files looser than 600), `writeFileAtomic` (temp file + rename, 600 by default; writes to one path finish in call order) and `writeFileAtomicSync`, `readJsonFile` / `readJsonFileSync` (missing → empty; corrupt → throw, empty or quarantine) |
 
-The parts with no Discord dependency (`createRateLimiter`, `createQuota`, `createKeyedQueue`, `createBusyKeys`, `errorMessage`, the file helpers) are also available from `@chattelapin/discord-agent-kit/util`, for code outside the bot layer.
+The parts with no Discord dependency (`createRateLimiter`, `createQuota`, `createKeyedQueue`, `createBusyKeys`, `errorMessage`, the file helpers, `retryWhileRefused`, `isConnectionRefused`) are also available from `@chattelapin/discord-agent-kit/util`, for code outside the bot layer.
 
 Every function has a doc comment; your editor shows them.
 
@@ -171,7 +171,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.

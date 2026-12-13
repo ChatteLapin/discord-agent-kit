@@ -1,6 +1,7 @@
 /**
  * Small utilities bots keep rewriting, with no Discord dependency: rate limits and quotas, per-key queues and
- * busy keys, error messages, reading secret files, and writing and reading small state files.
+ * busy keys, error messages, reading secret files, writing and reading small state files, and retrying while a
+ * connection is refused.
  */
 /** `err.message` for an Error, otherwise `String(err)`. */
 export declare function errorMessage(err: unknown): string;
@@ -238,3 +239,44 @@ export interface ReadJsonOptions<T> {
 export declare function readJsonFile<T>(path: string, opts: ReadJsonOptions<T>): Promise<T>;
 /** readJsonFile without a Promise, with the same options and behaviour. */
 export declare function readJsonFileSync<T>(path: string, opts: ReadJsonOptions<T>): T;
+/**
+ * True when `err` says the connection was refused (`ECONNREFUSED`): nothing was listening, so the request never
+ * reached the server. Looks at `err.code`, then through `cause` and `AggregateError.errors` (fetch wraps the
+ * socket error in `cause`; a host with several addresses gives an AggregateError).
+ */
+export declare function isConnectionRefused(err: unknown): boolean;
+export interface RetryWhileRefusedOptions {
+    /** Tries in all, including the first. Default 6 (with the default waits, about 34 seconds). Not a finite number: the default. */
+    attempts?: number;
+    /** Wait before the second try, in ms; doubles each time. Default 2000. */
+    delayMs?: number;
+    /** Longest wait between two tries, in ms. Default 10000. */
+    maxDelayMs?: number;
+    /** Which errors to retry. Default isConnectionRefused. */
+    isRetryable?: (err: unknown) => boolean;
+    /** Called before each wait. A throwing callback is ignored. */
+    onRetry?: (info: {
+        attempt: number;
+        waitMs: number;
+        error: unknown;
+    }) => void;
+    /** Stop waiting: the call then rejects with the signal's reason. */
+    signal?: AbortSignal;
+    /** Sleep function, for tests. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+/**
+ * Run `fn`, and run it again only while the connection is refused, waiting a little longer each time.
+ * For calls to a service that restarts now and then (a local API during a deploy, say): a refused connection
+ * means the request never arrived, so trying again is safe even for a POST. Any other error (a timeout, a 5xx,
+ * a reset) is passed on at once, because the server may already have acted on the request. After the last try
+ * the last error is passed on as is. Keep `fn` to a single request: if it makes several, an earlier one that
+ * succeeded is sent again when a later one is refused.
+ *
+ * ```ts
+ * await retryWhileRefused(() => fetch('http://127.0.0.1:3000/events', { method: 'POST', body }), {
+ *   onRetry: ({ attempt, waitMs }) => console.warn(`API not up (try ${attempt}), retrying in ${waitMs} ms`),
+ * });
+ * ```
+ */
+export declare function retryWhileRefused<T>(fn: (attempt: number) => Promise<T>, opts?: RetryWhileRefusedOptions): Promise<T>;
