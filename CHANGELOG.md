@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.2 — 2026-12-22
+
 - bot: `createSteps` takes `dimOthers: true`: steps that are neither in progress nor failed are drawn in Discord's small grey text (`-# `), so the current step stands out. Nothing is dimmed before the first start or once every step has finished without a failure. Off by default.
 
 ## 0.5.1 — 2026-12-13

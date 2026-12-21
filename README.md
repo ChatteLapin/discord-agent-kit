@@ -33,7 +33,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.2
 ```
 
 Put the bot token in a file only you can read:
@@ -171,7 +171,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.2
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.
