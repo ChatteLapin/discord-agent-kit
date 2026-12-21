@@ -267,6 +267,28 @@ describe('progress', () => {
     assert.equal(renders[1], 'Working\n✅ One (2 s)\n⏳ Two (1 / 3)');
   });
 
+  test('createSteps dimOthers: only the steps in progress or failed stay full size', () => {
+    let clock = 0;
+    const s = k.createSteps('Working', ['One', 'Two', 'Three'], async () => {}, { dimOthers: true, formatDuration: null, now: () => clock });
+    assert.equal(s.text(), 'Working\n⬜ One\n⬜ Two\n⬜ Three');
+    s.start(0);
+    assert.equal(s.text(), 'Working\n⏳ One\n-# ⬜ Two\n-# ⬜ Three');
+    s.start(1, '2 / 3');
+    assert.equal(s.text(), 'Working\n-# ✅ One\n⏳ Two (2 / 3)\n-# ⬜ Three');
+    s.fail(1, 'stopped');
+    s.skip(2);
+    assert.equal(s.text(), 'Working\n-# ✅ One\n⚠️ Two (stopped)\n-# ➖ Three');
+    const ok = k.createSteps('Done', ['A', 'B'], async () => {}, { dimOthers: true, formatDuration: null, now: () => clock });
+    ok.start(0);
+    ok.start(1);
+    ok.done(1);
+    assert.equal(ok.text(), 'Done\n✅ A\n✅ B');
+    // off by default
+    const plain = k.createSteps('T', ['A', 'B'], async () => {}, { now: () => clock });
+    plain.start(0);
+    assert.equal(plain.text(), 'T\n⏳ A\n⬜ B');
+  });
+
   test('createSteps options: icons and no durations; render errors are reported', async () => {
     const errors: unknown[] = [];
     const s = k.createSteps('T', ['A'], async () => { throw new Error('nope'); }, {

@@ -168,6 +168,13 @@ export interface StepsOptions {
   icons?: Partial<Record<StepState, string>>;
   /** How a step's duration is shown, or null to hide it. Default "12 s" (from one second up). */
   formatDuration?: ((ms: number) => string) | null;
+  /**
+   * Draw the steps that are not the focus in Discord's small grey text (`-# `), so the step in progress
+   * stands out. The focus is every step in progress or failed; while there is none (before the first
+   * start, or once all steps are finished without a failure), nothing is dimmed. The heading is never dimmed.
+   * Default false.
+   */
+  dimOthers?: boolean;
   /** Minimum time between two renders, in ms. Default 1200 (Discord allows about 5 edits per 5 seconds). */
   minIntervalMs?: number;
   /** Called when render fails. The work goes on. */
@@ -233,7 +240,12 @@ export function createSteps(title: string, labels: string[], render: (text: stri
     const extra = [s.note, time].filter(Boolean).join(', ');
     return `${icons[s.state]} ${s.label}${extra ? ` (${extra})` : ''}`;
   };
-  const text = () => [head, ...steps.map(line)].join('\n');
+  const focused = (s: Step) => s.state === 'doing' || s.state === 'fail';
+  const text = () => {
+    // "-# " only works at the start of a line, so each step gets its own prefix
+    const dim = opts.dimOthers === true && steps.some(focused);
+    return [head, ...steps.map(s => (dim && !focused(s) ? `-# ${line(s)}` : line(s)))].join('\n');
+  };
 
   const draw = () => {
     if (closed) return inflight;

@@ -143,7 +143,12 @@ export function createSteps(title, labels, render, opts = {}) {
         const extra = [s.note, time].filter(Boolean).join(', ');
         return `${icons[s.state]} ${s.label}${extra ? ` (${extra})` : ''}`;
     };
-    const text = () => [head, ...steps.map(line)].join('\n');
+    const focused = (s) => s.state === 'doing' || s.state === 'fail';
+    const text = () => {
+        // "-# " only works at the start of a line, so each step gets its own prefix
+        const dim = opts.dimOthers === true && steps.some(focused);
+        return [head, ...steps.map(s => (dim && !focused(s) ? `-# ${line(s)}` : line(s)))].join('\n');
+    };
     const draw = () => {
         if (closed)
             return inflight;
