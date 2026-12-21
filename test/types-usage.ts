@@ -14,6 +14,9 @@ export async function usage(client: Client, message: Message, button: ButtonInte
   const p = await k.startProgress(message, { text: '…' });
   await p.done(k.v2Payload([k.textContainer('done')], { files: [] }));
   await p.fail('x'.repeat(5000), { overflow: 'reply', onOverflowError: e => k.errorMessage(e) });
+  const steps = k.createSteps('Working', ['One', 'Two'], text => p.update(text), { dimOthers: true });
+  steps.start(0);
+  await steps.close();
   const quiet = await k.replyQuietly(message, { content: 'hi', allowedMentions: k.NO_MENTIONS_EXCEPT_REPLY });
   quiet?.edit('edited');
   await k.replyQuietly(message, 'hi', { allowedMentions: k.mentionOnly([message.author.id], { repliedUser: true }) });

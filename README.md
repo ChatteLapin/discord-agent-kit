@@ -33,7 +33,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.2
 ```
 
 Put the bot token in a file only you can read:
@@ -129,7 +129,7 @@ client.on('messageCreate', async message => {
 | Text | `DISCORD_LIMITS`, `clip` (emoji-safe), `splitForDiscord` (line breaks, optional word breaks and code fences) |
 | Mentions | `NO_MENTIONS`, `NO_MENTIONS_EXCEPT_REPLY` (keeps the reply notification), `mentionOnly(ids, { repliedUser? })`, `mentionUser(id, fallback)`, `displayNameOf(message \| interaction)`, `snowflakeToDate`, `dateToSnowflake` |
 | Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `replyQuietly` (never throws, returns the reply or null), `keepTyping` |
-| Progress | `startProgress` (reply now → update → result or failure, with reactions; `overflow: 'reply'` sends long results as continuation replies), `createSteps` (a throttled step list: ⬜ ⏳ ✅) |
+| Progress | `startProgress` (reply now → update → result or failure, with reactions; `overflow: 'reply'` sends long results as continuation replies), `createSteps` (a throttled step list: ⬜ ⏳ ✅; `dimOthers` greys out all but the current step) |
 | Components | JSON builders: `container`, `text`, `section`, `thumbnail`, `gallery`, `separator`, `button`, `select`, `actionRow`, `buttonRows`, `v2Payload` (typed, no casts) |
 | Interactions | `createInteractionRouter` (commands by name, components by custom ID prefix, ephemeral error reply), `replySafely`, `handleComponent` (busy → result, restore buttons on failure, tolerates refused acknowledgements), `promptModal`, `customId`/`parseCustomId`, `registerCommands`, `EVERYWHERE` |
 | Attachments | `pickAttachments` (type/size/count), `downloadAttachment` (Discord CDN only by default, size cap while streaming, timeout, never throws), `describeDownloadFailure` (a short reason for logs) |
@@ -171,7 +171,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.1
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.5.2
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.
