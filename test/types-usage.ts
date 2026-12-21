@@ -16,6 +16,8 @@ export async function usage(client: Client, message: Message, button: ButtonInte
   await p.fail('x'.repeat(5000), { overflow: 'reply', onOverflowError: e => k.errorMessage(e) });
   const steps = k.createSteps('Working', ['One', 'Two'], text => p.update(text), { dimOthers: true });
   steps.start(0);
+  if (!(await k.settleMessage(channel, '1', 'Answered on the web', { components: [] }))) console.warn('gone');
+  await k.settleMessage(channel, '1', 'Done', { componentsV2: true, embeds: [] });
   await steps.close();
   const quiet = await k.replyQuietly(message, { content: 'hi', allowedMentions: k.NO_MENTIONS_EXCEPT_REPLY });
   quiet?.edit('edited');

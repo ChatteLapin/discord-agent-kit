@@ -9,6 +9,8 @@ export const DiscordErrorCode = {
     CannotSendMessagesToThisUser: 50007,
     MissingPermissions: 50013,
     InteractionAlreadyAcknowledged: 40060,
+    ThreadArchived: 50083,
+    ThreadLocked: 160005,
 };
 /** The Discord JSON error code of an error (from discord.js DiscordAPIError or a raw response), if any. */
 export function discordErrorCode(err) {

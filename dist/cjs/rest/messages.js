@@ -4,11 +4,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.NO_MENTIONS_RAW = void 0;
 exports.createMessage = createMessage;
 exports.editMessage = editMessage;
+exports.settleMessage = settleMessage;
 exports.sendMessageChunks = sendMessageChunks;
 exports.openDM = openDM;
 exports.parseWebhookUrl = parseWebhookUrl;
 exports.executeWebhook = executeWebhook;
 const text_js_1 = require("../bot/text.js");
+const errors_js_1 = require("../bot/errors.js");
+const settle_js_1 = require("../bot/settle.js");
 /** No pings at all. */
 exports.NO_MENTIONS_RAW = { parse: [] };
 function safe(payload) {
@@ -26,6 +29,23 @@ function createMessage(rest, channelId, payload, opts = {}) {
 function editMessage(rest, channelId, messageId, payload, opts = {}) {
     const p = typeof payload === 'string' ? { content: payload } : payload;
     return rest.patch(`/channels/${channelId}/messages/${messageId}`, safe(p), opts.files ? { files: opts.files } : {});
+}
+/**
+ * Close a question answered somewhere else: replace the text with the outcome and remove the components
+ * (or keep `opts.components`). Nobody is pinged. Returns false when the message is gone or can no longer
+ * be edited (same codes as the bot version); other errors throw. Embeds and attachments are left alone unless
+ * `opts.embeds` is given.
+ */
+async function settleMessage(rest, channelId, messageId, content, opts = {}) {
+    try {
+        await editMessage(rest, channelId, messageId, (0, settle_js_1.settleBody)(content, opts));
+        return true;
+    }
+    catch (err) {
+        if ((0, errors_js_1.hasDiscordCode)(err, ...settle_js_1.SETTLE_GONE_CODES))
+            return false;
+        throw err;
+    }
 }
 /** Split long text and send it as consecutive messages. Returns the created messages. */
 async function sendMessageChunks(rest, channelId, text, opts = {}) {

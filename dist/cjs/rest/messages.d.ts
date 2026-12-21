@@ -1,5 +1,7 @@
 /** Sending messages over REST (bot token or webhook), with mentions off unless asked for. */
 import { type SplitOptions } from '../bot/text.js';
+import { type SettleOptions } from '../bot/settle.js';
+export type { SettleOptions } from '../bot/settle.js';
 import type { DiscordRest, RestFile } from './client.js';
 /** Raw API allowed_mentions (snake_case). */
 export interface AllowedMentions {
@@ -39,6 +41,13 @@ export declare function createMessage(rest: DiscordRest, channelId: string, payl
  * (Discord keeps only the attachments listed in the edit). Without files, attachments are left alone.
  */
 export declare function editMessage(rest: DiscordRest, channelId: string, messageId: string, payload: MessagePayload | string, opts?: MessageOptions): Promise<RawMessage>;
+/**
+ * Close a question answered somewhere else: replace the text with the outcome and remove the components
+ * (or keep `opts.components`). Nobody is pinged. Returns false when the message is gone or can no longer
+ * be edited (same codes as the bot version); other errors throw. Embeds and attachments are left alone unless
+ * `opts.embeds` is given.
+ */
+export declare function settleMessage(rest: DiscordRest, channelId: string, messageId: string, content: string, opts?: SettleOptions): Promise<boolean>;
 export interface ChunkedSendOptions extends SplitOptions {
     /** Applied to every piece. Default: no pings. */
     allowedMentions?: AllowedMentions;

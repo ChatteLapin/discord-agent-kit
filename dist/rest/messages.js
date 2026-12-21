@@ -1,5 +1,7 @@
 /** Sending messages over REST (bot token or webhook), with mentions off unless asked for. */
 import { splitForDiscord } from '../bot/text.js';
+import { hasDiscordCode } from '../bot/errors.js';
+import { SETTLE_GONE_CODES, settleBody } from '../bot/settle.js';
 /** No pings at all. */
 export const NO_MENTIONS_RAW = { parse: [] };
 function safe(payload) {
@@ -17,6 +19,23 @@ export function createMessage(rest, channelId, payload, opts = {}) {
 export function editMessage(rest, channelId, messageId, payload, opts = {}) {
     const p = typeof payload === 'string' ? { content: payload } : payload;
     return rest.patch(`/channels/${channelId}/messages/${messageId}`, safe(p), opts.files ? { files: opts.files } : {});
+}
+/**
+ * Close a question answered somewhere else: replace the text with the outcome and remove the components
+ * (or keep `opts.components`). Nobody is pinged. Returns false when the message is gone or can no longer
+ * be edited (same codes as the bot version); other errors throw. Embeds and attachments are left alone unless
+ * `opts.embeds` is given.
+ */
+export async function settleMessage(rest, channelId, messageId, content, opts = {}) {
+    try {
+        await editMessage(rest, channelId, messageId, settleBody(content, opts));
+        return true;
+    }
+    catch (err) {
+        if (hasDiscordCode(err, ...SETTLE_GONE_CODES))
+            return false;
+        throw err;
+    }
 }
 /** Split long text and send it as consecutive messages. Returns the created messages. */
 export async function sendMessageChunks(rest, channelId, text, opts = {}) {

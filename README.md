@@ -128,7 +128,7 @@ client.on('messageCreate', async message => {
 | --- | --- |
 | Text | `DISCORD_LIMITS`, `clip` (emoji-safe), `splitForDiscord` (line breaks, optional word breaks and code fences) |
 | Mentions | `NO_MENTIONS`, `NO_MENTIONS_EXCEPT_REPLY` (keeps the reply notification), `mentionOnly(ids, { repliedUser? })`, `mentionUser(id, fallback)`, `displayNameOf(message \| interaction)`, `snowflakeToDate`, `dateToSnowflake` |
-| Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `replyQuietly` (never throws, returns the reply or null), `keepTyping` |
+| Sending | `replyInChunks`, `sendInChunks` (files on the first piece, retry without them, `@silent`), `sendTo(client, channelId, …)`, `sendDM`, `dmUsers`, `dmOrReply`, `replyQuietly` (never throws, returns the reply or null), `keepTyping`, `settleMessage(channel, id, text)` (a question answered elsewhere: the text becomes the outcome, the buttons go; false when the message is gone) |
 | Progress | `startProgress` (reply now → update → result or failure, with reactions; `overflow: 'reply'` sends long results as continuation replies), `createSteps` (a throttled step list: ⬜ ⏳ ✅; `dimOthers` greys out all but the current step) |
 | Components | JSON builders: `container`, `text`, `section`, `thumbnail`, `gallery`, `separator`, `button`, `select`, `actionRow`, `buttonRows`, `v2Payload` (typed, no casts) |
 | Interactions | `createInteractionRouter` (commands by name, components by custom ID prefix, ephemeral error reply), `replySafely`, `handleComponent` (busy → result, restore buttons on failure, tolerates refused acknowledgements), `promptModal`, `customId`/`parseCustomId`, `registerCommands`, `EVERYWHERE` |
@@ -162,7 +162,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 | Area | Exports |
 |---|---|
 | Client | `createDiscordRest` (waits out short 429s, retries 5xx and network errors, timeout), `DiscordHTTPError` (status, Discord `code`, URL without tokens) |
-| Messages | `createMessage`, `editMessage` (files replace the attachments), `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
+| Messages | `createMessage`, `editMessage` (files replace the attachments), `settleMessage` (same as the bot version), `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
 | Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`), `parseWebhookUrl` |
 | HTTP interactions | `verifyInteractionRequest` (Ed25519, timestamp age), `interactionPublicKey`, `messageResponse`, `deferResponse`, `editOriginalResponse`, `followUp`, `InteractionType`, `InteractionResponseType` |
 

@@ -14,6 +14,7 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.settleMessage = exports.SETTLE_GONE_CODES = void 0;
 /**
  * Helpers for discord.js bots (discord.js 14, used for types only — no runtime import).
  *
@@ -22,6 +23,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
  * - errors: DiscordErrorCode, hasDiscordCode, describeDiscordError (token-safe)
  * - components: JSON builders for Components V2 and action rows, v2Payload
  * - send: replyInChunks, sendInChunks, sendTo, sendDM, dmOrReply, replyQuietly, keepTyping
+ * - settle: settleMessage (close a question answered elsewhere)
  * - reactions: removeOwnReaction, reactSafely, hasOwnReaction, resolvePartials
  * - progress: startProgress (reply now, update, then result), createSteps (step list)
  * - interactions: customId, replySafely, createInteractionRouter, handleComponent, promptModal, registerCommands
@@ -37,6 +39,9 @@ __exportStar(require("./mentions.js"), exports);
 __exportStar(require("./errors.js"), exports);
 __exportStar(require("./components.js"), exports);
 __exportStar(require("./send.js"), exports);
+var settle_js_1 = require("./settle.js");
+Object.defineProperty(exports, "SETTLE_GONE_CODES", { enumerable: true, get: function () { return settle_js_1.SETTLE_GONE_CODES; } });
+Object.defineProperty(exports, "settleMessage", { enumerable: true, get: function () { return settle_js_1.settleMessage; } });
 __exportStar(require("./reactions.js"), exports);
 __exportStar(require("./progress.js"), exports);
 __exportStar(require("./interactions.js"), exports);

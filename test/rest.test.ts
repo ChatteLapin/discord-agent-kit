@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  createDiscordRest, DiscordHTTPError, createMessage, editMessage, sendMessageChunks, openDM, executeWebhook,
+  createDiscordRest, DiscordHTTPError, createMessage, editMessage, settleMessage, sendMessageChunks, openDM, executeWebhook,
   parseWebhookUrl, verifyInteractionRequest, interactionPublicKey, messageResponse, deferResponse,
   editOriginalResponse, followUp, InteractionResponseType,
 } from '../src/rest/index.js';
@@ -136,6 +136,36 @@ describe('messages', () => {
     assert.deepEqual(JSON.parse(f.calls[0]!.body as string).allowed_mentions, { parse: [] });
     assert.deepEqual(JSON.parse(f.calls[1]!.body as string).allowed_mentions, { users: ['3'] });
     assert.equal(f.calls[1]!.method, 'PATCH');
+  });
+
+  test('settleMessage removes components, pings nobody, and gives false for a deleted message', async () => {
+    const f = fakeFetch([{ status: 200, body: {} }, { status: 404, body: { code: 10008, message: 'Unknown Message' } },
+      { status: 400, body: { code: 50035, message: 'Invalid Form Body' } }]);
+    const rest = createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep });
+    assert.equal(await settleMessage(rest, '1', '2', 'Answered elsewhere'), true);
+    assert.equal(f.calls[0]!.method, 'PATCH');
+    assert.deepEqual(JSON.parse(f.calls[0]!.body as string), { content: 'Answered elsewhere', components: [], allowed_mentions: { parse: [] } });
+    assert.equal(await settleMessage(rest, '1', '2', 'late'), false);
+    await assert.rejects(settleMessage(rest, '1', '2', 'bad'), DiscordHTTPError);
+  });
+
+  test('settleMessage options: Components V2, kept components, embeds, clipping, and the other gone codes', async () => {
+    const gone = [10003, 50001, 50013, 50083, 160005].map(code => ({ status: 403, body: { code, message: 'x' } }));
+    const f = fakeFetch([{ status: 200, body: {} }, { status: 200, body: {} }, ...gone]);
+    const rest = createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep });
+    const row = { type: 1, components: [{ type: 2, style: 2, custom_id: 'undo', label: 'Undo' }] };
+    await settleMessage(rest, '1', '2', 'Done', { componentsV2: true, components: [row] });
+    const v2 = JSON.parse(f.calls[0]!.body as string);
+    assert.equal(v2.flags, 1 << 15);
+    assert.equal(v2.content, undefined);
+    assert.equal(v2.components[0].type, 17);
+    assert.equal(v2.components[0].components[0].content, 'Done');
+    assert.deepEqual(v2.components[1], row);
+    await settleMessage(rest, '1', '2', 'y'.repeat(2500), { embeds: [] });
+    const plain = JSON.parse(f.calls[1]!.body as string);
+    assert.equal(plain.content.length, 2000);
+    assert.deepEqual(plain.embeds, []);
+    for (let i = 0; i < gone.length; i++) assert.equal(await settleMessage(rest, '1', '2', 'late'), false);
   });
 
   test('sendMessageChunks splits, replies with the first piece only', async () => {
