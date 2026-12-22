@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.3 — 2026-12-22
+
 - bot, rest: `settleMessage(channel, messageId, text, opts?)` (REST: `settleMessage(rest, channelId, messageId, text, opts?)`) closes a question that was answered somewhere else (a web page, another command). The text becomes the outcome, clipped to the limit, and the components are removed, or replaced by `opts.components`. Nobody is pinged. `componentsV2: true` puts the text in a container for Components V2 messages; `embeds` replaces the embeds (left alone by default). Returns false when the message cannot be edited any more (`SETTLE_GONE_CODES`: unknown message or channel, missing access or permissions, archived or locked thread); other errors throw.
 - bot: `DiscordErrorCode.ThreadArchived` (50083) and `ThreadLocked` (160005).
 
