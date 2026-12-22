@@ -9,6 +9,8 @@ export declare const DiscordErrorCode: {
     readonly CannotSendMessagesToThisUser: 50007;
     readonly MissingPermissions: 50013;
     readonly InteractionAlreadyAcknowledged: 40060;
+    readonly ThreadArchived: 50083;
+    readonly ThreadLocked: 160005;
 };
 /** The Discord JSON error code of an error (from discord.js DiscordAPIError or a raw response), if any. */
 export declare function discordErrorCode(err: unknown): number | undefined;

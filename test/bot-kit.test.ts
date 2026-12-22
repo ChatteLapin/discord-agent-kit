@@ -149,6 +149,28 @@ function fakeChat(opts: { rejectFilesOnce?: boolean } = {}) {
 }
 
 describe('send', () => {
+  test('settleMessage: text becomes the outcome, buttons go, nobody is pinged; gone messages give false', async () => {
+    const edits: [string, any][] = [];
+    let fail: unknown = null;
+    const channel = { messages: { async edit(id: string, o: any) { if (fail) throw fail; edits.push([id, o]); return {}; } } };
+    assert.equal(await k.settleMessage(channel, '42', 'Answered on the web: yes'), true);
+    assert.deepEqual(edits[0], ['42', { content: 'Answered on the web: yes', components: [], allowedMentions: k.NO_MENTIONS }]);
+    assert.equal('settleBody' in k, false);
+    await k.settleMessage(channel, '42', 'x'.repeat(2500));
+    assert.equal(edits[1]![1].content.length, 2000);
+    const row = k.actionRow([k.button({ customId: 'undo', label: 'Undo' })]);
+    await k.settleMessage(channel, '42', 'Done', { componentsV2: true, components: [row] });
+    assert.equal(edits[2]![1].flags, k.IS_COMPONENTS_V2);
+    assert.equal(edits[2]![1].content, undefined);
+    assert.deepEqual(JSON.parse(JSON.stringify(edits[2]![1].components)), JSON.parse(JSON.stringify([k.textContainer('Done'), row])));
+    for (const code of [10008, 10003, 50001, 50013]) {
+      fail = Object.assign(new Error('gone'), { code });
+      assert.equal(await k.settleMessage(channel, '42', 'late'), false);
+    }
+    fail = Object.assign(new Error('rate limited'), { status: 429 });
+    await assert.rejects(k.settleMessage(channel, '42', 'late'), /rate limited/);
+  });
+
   test('replyInChunks: files on the first piece, retry without them, continue in the channel', async () => {
     const c = fakeChat({ rejectFilesOnce: true });
     const rejected: unknown[] = [];
