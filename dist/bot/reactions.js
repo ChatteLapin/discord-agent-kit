@@ -1,8 +1,12 @@
+/** The cache key of a reaction: the ID for a custom emoji (`<:name:id>`, `<a:name:id>`, `name:id`), else the emoji. */
+function reactionKey(emoji) {
+    return /^<?(?:a?:)?\w+:(\d{17,20})>?$/.exec(emoji)?.[1] ?? emoji;
+}
 /** Remove a reaction this bot added to the message. Errors are ignored. */
 export async function removeOwnReaction(message, emoji) {
     try {
         const me = message.client.user?.id;
-        const reaction = message.reactions.cache.get(emoji);
+        const reaction = message.reactions.cache.get(reactionKey(emoji));
         if (me && reaction)
             await reaction.users.remove(me);
     }
@@ -22,7 +26,7 @@ export async function reactSafely(message, emoji) {
 }
 /** True when this bot has reacted with `emoji` (from the cache; a "done" marker, for example). */
 export function hasOwnReaction(message, emoji) {
-    const reaction = message.reactions.cache.get(emoji);
+    const reaction = message.reactions.cache.get(reactionKey(emoji));
     return reaction?.me === true;
 }
 /**

@@ -107,6 +107,14 @@ describe("--save-images", () => {
     assert.ok(r.err.includes("too large"));
   });
 
+  test("pictures of a forwarded message are saved too", async (t) => {
+    const c = setup(t);
+    const cdn = new FakeCdn({ [URL_]: [200, new Uint8Array([1])] });
+    const r = await c.runSave([msg(1, "", 0, { message_snapshots: [{ message: { attachments: [c.att()] } }] })], cdn);
+    assert.equal(r.code, 0);
+    assert.equal(readdirSync(c.saveDir).length, 1);
+  });
+
   test("only channels with the attachments flag", async (t) => {
     const c = setup(t);
     const http = new FakeHttp({});
@@ -210,6 +218,15 @@ describe("--save-images", () => {
     assert.throws(() => dr.checkSaveDir(join(repo, "imgs")), dr.ReadError);
     assert.ok(!existsSync(join(repo, "imgs")));
   });
+  test("a directory whose pictures are not ignored is refused", (t) => {
+    const c = setup(t);
+    const repo = join(c.tmp, "repo3");
+    mkdirSync(repo);
+    gitInit(repo);
+    writeFileSync(join(repo, ".gitignore"), "shots/*\n!shots/*.jpg\nall/*\n");
+    assert.throws(() => dr.checkSaveDir(join(repo, "shots")), /not ignored/);
+    assert.ok(dr.checkSaveDir(join(repo, "all")));
+  });
   test("a git that fails (not just a missing git) stops the save", (t) => {
     const c = setup(t);
     const bin = join(c.tmp, "fakebin");
@@ -221,6 +238,9 @@ describe("--save-images", () => {
     process.env.PATH = bin;
     assert.throws(() => dr.checkSaveDir(join(c.tmp, "out-a")), /could not check with git/);
     assert.ok(!existsSync(join(c.tmp, "out-a")));
+    // git that does not trust the repository, or a broken one: may well be a tracked place
+    writeFileSync(join(bin, "git"), "#!/bin/sh\necho 'fatal: detected dubious ownership in repository' >&2\nexit 128\n", { mode: 0o755 });
+    assert.throws(() => dr.checkSaveDir(join(c.tmp, "out-c")), /could not check with git/);
     // no git at all: treated as outside a work tree
     process.env.PATH = join(c.tmp, "empty-bin");
     assert.ok(dr.checkSaveDir(join(c.tmp, "out-b")));

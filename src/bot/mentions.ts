@@ -10,14 +10,14 @@ export const NO_MENTIONS = { parse: [] as never[], repliedUser: false };
 export const NO_MENTIONS_EXCEPT_REPLY = { parse: [] as never[], repliedUser: true };
 
 /**
- * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * Ping only these users (and nobody else). Repeated IDs are given once: Discord refuses duplicates. The author of the replied message is not pinged
  * unless `repliedUser: true` is passed.
  */
 export function mentionOnly(
   userIds: readonly string[],
   opts: { repliedUser?: boolean } = {},
 ): { parse: never[]; users: string[]; repliedUser: boolean } {
-  return { parse: [], users: userIds.filter(isSnowflake), repliedUser: opts.repliedUser === true };
+  return { parse: [], users: [...new Set(userIds.filter(isSnowflake))], repliedUser: opts.repliedUser === true };
 }
 
 /** Discord IDs are 17 to 20 digit numbers. */

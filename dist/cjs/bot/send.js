@@ -14,6 +14,15 @@ const components_js_1 = require("./components.js");
 const errors_js_1 = require("./errors.js");
 const mentions_js_1 = require("./mentions.js");
 const text_js_1 = require("./text.js");
+/** Run a caller's logging callback. Its own errors are ignored: these functions promise not to throw. */
+function report(fn) {
+    try {
+        fn();
+    }
+    catch {
+        // ignore a failing logger
+    }
+}
 async function sendPieces(first, rest, content, opts) {
     const pieces = (0, text_js_1.splitForDiscord)(content, opts);
     const mentions = (i) => (typeof opts.allowedMentions === 'function' ? opts.allowedMentions(i) : opts.allowedMentions) ?? mentions_js_1.NO_MENTIONS;
@@ -28,7 +37,7 @@ async function sendPieces(first, rest, content, opts) {
                     continue;
                 }
                 catch (err) {
-                    if (!opts.retryWithoutFiles)
+                    if (!opts.retryWithoutFiles || (0, errors_js_1.mayHaveArrived)(err))
                         throw err;
                     opts.onFilesRejected?.(err);
                 }
@@ -90,7 +99,7 @@ async function sendTo(client, channelId, payload, opts = {}) {
         return await channel.send(body);
     }
     catch (err) {
-        opts.onError?.(err);
+        report(() => opts.onError?.(err));
         return null;
     }
 }
@@ -133,7 +142,7 @@ async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
     const r = await sendDM(message.author, dmPayload);
     if (r.ok)
         return 'dm';
-    opts.onDmError?.(r.error, r.code);
+    report(() => opts.onDmError?.(r.error, r.code));
     if ((opts.fallbackOn ?? 'closed') === 'closed' && !(0, errors_js_1.hasDiscordCode)(r.error, errors_js_1.DiscordErrorCode.CannotSendMessagesToThisUser))
         return null;
     try {
@@ -142,7 +151,7 @@ async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
         return 'reply';
     }
     catch (err) {
-        opts.onReplyError?.(err);
+        report(() => opts.onReplyError?.(err));
         return null;
     }
 }

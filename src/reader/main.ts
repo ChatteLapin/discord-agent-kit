@@ -192,7 +192,7 @@ export async function main(argv: string[], opts: MainOptions = {}): Promise<numb
       throw new ReadError(EXIT_CONFIG, "--thread and --threads cannot be used together");
     }
     let since: Date | null = null;
-    if (args.since) {
+    if (args.since !== undefined) { // an empty value is an error, not "no limit"
       try {
         since = parseSince(args.since, now);
       } catch (e) {

@@ -36,7 +36,8 @@ export function verifyInteractionRequest(publicKey, signature, timestamp, rawBod
     try {
         if (!signature || !timestamp || !/^[0-9a-f]{128}$/i.test(signature))
             return false;
-        const maxAge = opts.maxAgeSeconds ?? 300;
+        // NaN (an unset variable passed through Number()) must not turn the check off
+        const maxAge = opts.maxAgeSeconds === undefined || Number.isNaN(opts.maxAgeSeconds) ? 300 : opts.maxAgeSeconds;
         if (maxAge > 0) {
             const ts = Number(timestamp);
             const now = (opts.now ?? Date.now)() / 1000;

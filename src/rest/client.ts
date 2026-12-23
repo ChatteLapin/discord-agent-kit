@@ -150,14 +150,16 @@ export function createDiscordRest(options: RestOptions = {}): DiscordRest {
 
     for (let attempt = 0; ; attempt++) {
       let res: Awaited<ReturnType<FetchLike>>;
+      let raw: string;
       try {
         res = await doFetch(url, { method, headers, ...(body !== undefined ? { body } : {}), signal: AbortSignal.timeout(timeoutMs) });
+        raw = await res.text(); // may fail too: the connection can break after the headers
       } catch (err) {
         if (retryable && attempt < maxRetries) { await sleep(250 * 2 ** attempt); continue; }
         const timeout = (err as { name?: string })?.name === 'TimeoutError';
         throw new DiscordHTTPError({ status: 0, method, url, body: { message: timeout ? 'timed out' : 'network error' } });
       }
-      const data = parse(await res.text());
+      const data = parse(raw);
       if (res.status === 429) {
         const wait = waitMs(data, res.headers.get('retry-after'));
         if (attempt < maxRetries && wait !== null && wait <= maxWaitMs) { await sleep(wait); continue; }

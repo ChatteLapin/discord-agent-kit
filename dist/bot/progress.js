@@ -95,7 +95,7 @@ export async function startProgress(message, opts) {
             if (!ok && doneOpts?.fallbackText !== undefined)
                 ok = await editText(doneOpts.fallbackText, doneOpts);
             await finish();
-            if (successReaction)
+            if (ok && successReaction)
                 await reactSafely(message, successReaction);
             return ok;
         },
@@ -155,7 +155,14 @@ export function createSteps(title, labels, render, opts = {}) {
         dirty = false;
         lastAt = now();
         const body = text();
-        inflight = inflight.then(() => render(body)).catch(err => opts.onRenderError?.(err));
+        inflight = inflight.then(() => render(body)).catch(err => {
+            try {
+                opts.onRenderError?.(err);
+            }
+            catch {
+                // a failing logger does not stop the drawing
+            }
+        });
         return inflight;
     };
     const schedule = () => {

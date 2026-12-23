@@ -151,6 +151,31 @@ describe("output", () => {
     assert.ok(!r.out.includes("cdn.example"));
   });
 
+  test("an empty --since is an error, not no limit", async (t) => {
+    const c = setup(t);
+    const r = await c.run(["alerts", "--since", ""], c.httpWith([[msg(1, "x")]]));
+    assert.equal(r.code, dr.EXIT_CONFIG);
+    assert.equal(r.out, "");
+  });
+
+  test("hidden characters and quoted or versioned secrets are removed; indents count for the size limit", () => {
+    assert.equal(dr.cleanText("x\u061cy\u{e0041}\u{e007f}z😀"), "xyz😀");
+    assert.ok(!dr.redact('{"password": "hunter2hunter2"}').includes("hunter2"));
+    assert.ok(!dr.redact("https://discord.com/api/v10/webhooks/1/a-b-c-d_e").includes("a-b-c"));
+    const rec = { time: "2026-01-01T00:00:00+09:00", author: "a", text: "a\n".repeat(1000) };
+    const [kept] = dr.applyBudget(Array.from({ length: 20 }, () => ({ ...rec })), 20000);
+    assert.ok(dr.renderText("x", kept, 0, new Date(), "n", "note").length <= 20500);
+  });
+
+  test("a person cannot pass for a webhook or a bot by name", async (t) => {
+    const c = setup(t);
+    const names = ["monitor (webhook)", "monitor （bot）", "Taro"];
+    const r = await c.run(["alerts"], c.httpWith([names.map((username, i) => msg(names.length - i, "x", 0, { author: { id: "5", username } }))]));
+    assert.ok(r.out.includes("monitor (webhook) (user): x"));
+    assert.ok(r.out.includes("monitor （bot） (user): x"));
+    assert.ok(r.out.includes("Taro: x"));
+  });
+
   test("webhook author and attachment file name only", async (t) => {
     const c = setup(t);
     const m = msg(1, "chart", 0, {

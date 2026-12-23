@@ -63,6 +63,20 @@ describe('createDiscordRest', () => {
     await assert.rejects(createDiscordRest({ fetch: g.fetch, sleep: g.sleep }).get('/x'), (e: DiscordHTTPError) => e.status === 500);
   });
 
+  test('a connection that breaks while the body arrives is a network error: retried for GET, not for POST', async () => {
+    let n = 0;
+    const fetch = async () => ({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => { if (n++ === 0) throw new TypeError('terminated'); return '{"ok":1}'; },
+    });
+    const rest = createDiscordRest({ token: TOKEN, fetch, sleep: async () => undefined });
+    assert.deepEqual(await rest.get('/x'), { ok: 1 });
+    n = 0;
+    await assert.rejects(rest.post('/x', {}), (e: unknown) => e instanceof DiscordHTTPError && e.status === 0);
+    assert.equal(n, 1);
+  });
+
   test('errors carry the Discord code, hide tokens, and are not retried for 4xx', async () => {
     const f = fakeFetch([{ status: 403, body: { code: 50013, message: 'Missing Permissions' } }]);
     const rest = createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep });
@@ -230,6 +244,12 @@ describe('HTTP interactions', () => {
   const ts = String(now / 1000);
   const body = '{"type":1}';
   const sig = sign(null, Buffer.from(ts + body), privateKey).toString('hex');
+
+  test('maxAgeSeconds NaN keeps the default check', () => {
+    const late = { maxAgeSeconds: Number.NaN, now: () => now + 3_600_000 };
+    assert.equal(verifyInteractionRequest(hex, sig, ts, body, late), false);
+    assert.equal(verifyInteractionRequest(hex, sig, ts, body, { ...late, maxAgeSeconds: 0 }), true);
+  });
 
   test('accepts a valid signature (hex key or key object)', () => {
     assert.equal(verifyInteractionRequest(hex, sig, ts, body, { now: () => now }), true);

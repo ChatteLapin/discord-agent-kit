@@ -1,9 +1,18 @@
 /** Sending: long text in pieces, to a channel by ID, DMs, and the typing indicator. */
 import type { Client, Message, MessageCreateOptions, MessageReplyOptions } from 'discord.js';
 import { SUPPRESS_NOTIFICATIONS, addFlag, withMentions } from './components.js';
-import { hasDiscordCode, DiscordErrorCode, discordErrorCode } from './errors.js';
+import { hasDiscordCode, DiscordErrorCode, discordErrorCode, mayHaveArrived } from './errors.js';
 import { NO_MENTIONS, mentionOnly } from './mentions.js';
 import { splitForDiscord, type SplitOptions } from './text.js';
+
+/** Run a caller's logging callback. Its own errors are ignored: these functions promise not to throw. */
+function report(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // ignore a failing logger
+  }
+}
 
 type AllowedMentions = MessageCreateOptions['allowedMentions'];
 
@@ -15,7 +24,10 @@ export interface ChunkOptions extends SplitOptions {
   allowedMentions?: AllowedMentions | ((index: number) => AllowedMentions);
   /** Attachments sent with the first piece. */
   files?: MessageCreateOptions['files'];
-  /** If the first piece is rejected with its files (too large, say), send it again without them. Default false. */
+  /**
+   * If the first piece is rejected with its files (too large, say), send it again without them. Default false.
+   * After a timeout, a lost connection or a 5xx the error is thrown instead: the message may have been posted.
+   */
   retryWithoutFiles?: boolean;
   /** Called with the error when the files were rejected and the piece is sent again without them. */
   onFilesRejected?: (err: unknown) => void;
@@ -49,7 +61,7 @@ async function sendPieces(
           sent.push(await first({ ...body, files: opts.files }));
           continue;
         } catch (err) {
-          if (!opts.retryWithoutFiles) throw err;
+          if (!opts.retryWithoutFiles || mayHaveArrived(err)) throw err;
           opts.onFilesRejected?.(err);
         }
       }
@@ -126,7 +138,7 @@ export async function sendTo(
     if (opts.silent) (body as { flags: unknown }).flags = addFlag(body.flags, SUPPRESS_NOTIFICATIONS);
     return await channel.send(body);
   } catch (err) {
-    opts.onError?.(err);
+    report(() => opts.onError?.(err));
     return null;
   }
 }
@@ -193,14 +205,14 @@ export async function dmOrReply(
 ): Promise<'dm' | 'reply' | null> {
   const r = await sendDM(message.author, dmPayload);
   if (r.ok) return 'dm';
-  opts.onDmError?.(r.error, r.code);
+  report(() => opts.onDmError?.(r.error, r.code));
   if ((opts.fallbackOn ?? 'closed') === 'closed' && !hasDiscordCode(r.error, DiscordErrorCode.CannotSendMessagesToThisUser)) return null;
   try {
     const body: MessageReplyOptions = typeof replyPayload === 'string' ? { content: replyPayload } : replyPayload;
     await message.reply(withMentions(body, NO_MENTIONS));
     return 'reply';
   } catch (err) {
-    opts.onReplyError?.(err);
+    report(() => opts.onReplyError?.(err));
     return null;
   }
 }

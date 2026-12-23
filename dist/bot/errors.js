@@ -25,6 +25,24 @@ export function hasDiscordCode(err, ...codes) {
     const code = discordErrorCode(err);
     return code !== undefined && codes.includes(code);
 }
+const LOST_ON_THE_WAY = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT']);
+/**
+ * True when a failed request (an error from discord.js or fetch) may have been carried out anyway: a timeout, a connection lost on the way, or a 5xx.
+ * Sending the same thing again could then post it twice.
+ */
+export function mayHaveArrived(err) {
+    for (let e = err, depth = 0; typeof e === 'object' && e !== null && depth < 5; depth++) {
+        const { status, name, code, cause } = e;
+        if (typeof status === 'number' && status > 0)
+            return status >= 500;
+        if (name === 'AbortError' || name === 'TimeoutError')
+            return true;
+        if (typeof code === 'string' && (LOST_ON_THE_WAY.has(code) || (code.startsWith('UND_ERR_') && code !== 'UND_ERR_CONNECT_TIMEOUT')))
+            return true;
+        e = cause;
+    }
+    return false;
+}
 /** Remove webhook and interaction tokens from a Discord API URL. */
 export function redactDiscordUrl(url) {
     return url

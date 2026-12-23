@@ -13,7 +13,7 @@ export declare const NO_MENTIONS_EXCEPT_REPLY: {
     repliedUser: boolean;
 };
 /**
- * Ping only these users (and nobody else). The author of the replied message is not pinged
+ * Ping only these users (and nobody else). Repeated IDs are given once: Discord refuses duplicates. The author of the replied message is not pinged
  * unless `repliedUser: true` is passed.
  */
 export declare function mentionOnly(userIds: readonly string[], opts?: {

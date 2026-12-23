@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+Fixes from a full review. Nothing needs changing in calling code.
+
+- bot: `splitForDiscord(text, { fences: true })` counts ``` anywhere in a line, as Discord does. A block opened and closed on one line no longer turns the following text into code, no empty block is left at a cut, and an unpaired ``` inside a line is plain text.
+- bot: `splitForDiscord` ends when an emoji is longer than the limit (`limit: 1` looped forever).
+- bot: `handleComponent` on Components V2 messages brings back buttons that were inside a container or a section, and runs the work even when neither the acknowledgement nor the busy text could be shown.
+- bot: `startProgress` adds the success reaction only when `done()` could show the result, and removes a custom emoji used as the working reaction. `removeOwnReaction` / `hasOwnReaction` accept custom emoji (`<:name:id>`).
+- bot: `retryWithoutFiles` no longer sends again after a timeout, a lost connection or a 5xx: the message may have been posted. The new `mayHaveArrived(err)` is the check it uses.
+- bot: `sendTo`, `dmOrReply` and `createSteps` keep their promise not to throw (or stop drawing) when a logging callback throws.
+- bot: `downloadAttachment` closes the connection when it returns without reading the body.
+- bot: `mentionOnly` drops repeated IDs, `select` keeps `min_values` within the options, `iterateMessages({ limit: 0 })` yields nothing.
+- util: `createRateLimiter` gives the right `retryAt` when both the gap and the window refuse, keeps a gap longer than the window, and no longer returns NaN for `max: 0`.
+- util: `writeFileAtomic` can write names up to the file system's limit; two readers quarantining the same corrupt file both get `empty()`.
+- rest: a connection that breaks while the body arrives is handled like any network error (retried when safe, then `DiscordHTTPError`). `maxAgeSeconds: NaN` keeps the default timestamp check.
+- reader: `--save-images` refuses a directory where git would not ignore the pictures themselves (`shots/*` with `!shots/*.png`), or where git fails for any reason other than "not a git repository".
+- reader: pictures of forwarded messages are saved too.
+- reader: a person whose display name contains "(webhook)" or "(bot)" is marked "(user)" at the end.
+- reader: redacts secrets quoted as in JSON and webhook URLs with an API version; removes U+061C and the invisible tag characters (U+E0000–E007F); the size limit counts indents; an empty `--since` is an error.
+
 ## 0.5.3 — 2026-12-22
 
 - bot, rest: `settleMessage(channel, messageId, text, opts?)` (REST: `settleMessage(rest, channelId, messageId, text, opts?)`) closes a question that was answered somewhere else (a web page, another command). The text becomes the outcome, clipped to the limit, and the components are removed, or replaced by `opts.components`. Nobody is pinged. `componentsV2: true` puts the text in a container for Components V2 messages; `embeds` replaces the embeds (left alone by default). Returns false when the message cannot be edited any more (`SETTLE_GONE_CODES`: unknown message or channel, missing access or permissions, archived or locked thread); other errors throw.

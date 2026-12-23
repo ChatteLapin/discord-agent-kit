@@ -1108,3 +1108,194 @@ describe('retryWhileRefused', () => {
     await assert.rejects(k.retryWhileRefused(async () => 1, { signal: AbortSignal.abort(reason) }), (err: unknown) => err === reason);
   });
 });
+
+describe('fixes from the full review', () => {
+  test('splitForDiscord counts code blocks that open and close on one line', () => {
+    const one = '```npm test```\nDone.';
+    assert.deepEqual(k.splitForDiscord(one, { fences: true }), [one]);
+    const long = one + '\n' + 'plain line\n'.repeat(40) + 'see ```a``` and ```b```';
+    for (const p of k.splitForDiscord(long, { limit: 200, fences: true })) assert.equal((p.match(/```/g) ?? []).length % 2, 0, p);
+    assert.ok(!k.splitForDiscord(long, { limit: 200, fences: true }).slice(1).some(p => p.startsWith('```')));
+    // opened in the middle of a line; what follows is code, not a language
+    const mid = k.splitForDiscord('Run this: ```ts\n' + 'x\n'.repeat(100) + '```', { limit: 100, fences: true });
+    assert.ok(mid.length > 1 && mid[0]!.endsWith('\n```') && mid[1]!.startsWith('```ts\n'));
+    assert.ok(k.splitForDiscord('```let a = 1\n' + 'x\n'.repeat(100) + '```', { limit: 100, fences: true })[1]!.startsWith('```\n'));
+  });
+
+  test('splitForDiscord ends even when an emoji is longer than the limit', () => {
+    assert.deepEqual(k.splitForDiscord('a😀b', 1), ['a', '😀', 'b']);
+  });
+
+  test('the success reaction is only for a result that was shown', async () => {
+    const log: string[] = [];
+    const reply = { edit: async () => { throw apiError(50035); } };
+    const message = {
+      reply: async () => reply,
+      react: async (e: string) => { log.push(e); return {}; },
+      reactions: { cache: new Map() },
+      client: { user: { id: '1' } },
+    };
+    const p = await k.startProgress(message as unknown as Message, { text: '…', reaction: null, successReaction: '✅' });
+    assert.equal(await p.done('x'.repeat(3000)), false);
+    assert.deepEqual(log, []);
+  });
+
+  test('retryWithoutFiles does not send again when the first may have been posted', async () => {
+    const lost = Object.assign(new Error('socket'), { code: 'UND_ERR_SOCKET' });
+    const errors = [
+      Object.assign(new Error('Aborted'), { name: 'AbortError' }),
+      Object.assign(new Error('bad gateway'), { status: 502 }),
+      new TypeError('fetch failed', { cause: lost }),
+    ];
+    for (const err of errors) {
+      let n = 0;
+      const channel = { send: async () => { n++; throw err; } };
+      await assert.rejects(k.sendInChunks(channel, 'x', { files: ['f'], retryWithoutFiles: true }), e => e === err);
+      assert.equal(n, 1, err.message);
+    }
+    for (const err of [apiError(40005, { status: 413 }), Object.assign(new Error('no such file'), { code: 'ENOENT' })]) {
+      let n = 0;
+      const channel = { send: async () => { if (n++ === 0) throw err; return {} as Message; } };
+      assert.equal((await k.sendInChunks(channel, 'x', { files: ['f'], retryWithoutFiles: true })).length, 1);
+    }
+  });
+
+  test('sendTo and dmOrReply do not throw when the logger does', async () => {
+    const bad = () => { throw new Error('logger'); };
+    assert.equal(await k.sendTo({ channels: { fetch: async () => null } } as never, '1', 'x', { onError: bad }), null);
+    const message = { author: { send: async () => { throw apiError(50007); } }, reply: async () => { throw apiError(50013); } };
+    assert.equal(await k.dmOrReply(message, 'dm', 'reply', { onDmError: bad, onReplyError: bad }), null);
+  });
+
+  test('handleComponent brings back buttons from inside a container and a section', async () => {
+    const edits: Array<{ components: unknown[] }> = [];
+    const row = { type: 1, components: [{ type: 2, custom_id: 'a' }] };
+    const beside = { data: { type: 2 }, toJSON: () => ({ type: 2, custom_id: 'b' }) };
+    const i = {
+      message: {
+        flags: { bitfield: k.IS_COMPONENTS_V2 },
+        components: [{ type: 17, components: [{ type: 10, content: 'Q' }, { type: 9, components: [], accessory: beside }, { type: 9, components: [], accessory: { type: 11 } }, row] }],
+        async edit(b: { components: unknown[] }) { edits.push(b); },
+      },
+      async deferUpdate() {},
+    };
+    assert.equal(await k.handleComponent(i as never, { run: async () => { throw new Error('x'); }, errorText: 'Failed' }), 'failed');
+    assert.deepEqual(edits.at(-1)!.components.slice(1), [{ type: 1, components: [{ type: 2, custom_id: 'b' }] }, row]);
+  });
+
+  test('handleComponent runs the work even when nothing can be shown first', async () => {
+    let ran = 0;
+    let deferred = false;
+    const i = {
+      message: { flags: { bitfield: k.EPHEMERAL }, components: [] },
+      async deferUpdate() { throw apiError(10062); },
+      async editReply() { if (!deferred) throw new Error('InteractionNotReplied'); },
+    };
+    await k.handleComponent(i as never, { run: async () => { ran++; deferred = true; return { text: 'ok' }; }, errorText: 'e' });
+    assert.equal(ran, 1);
+  });
+
+  test('createRateLimiter: retryAt is right when both the gap and the window refuse', () => {
+    let t = 0;
+    const rl = k.createRateLimiter({ max: 1, windowMs: 60_000, minGapMs: 1000, now: () => t });
+    rl.reserve('a');
+    t = 100;
+    const r = rl.reserve('a');
+    assert.ok(!r.ok);
+    t = r.retryAt;
+    assert.ok(rl.reserve('a').ok);
+  });
+
+  test('splitForDiscord leaves no empty code block at a cut, and an unpaired ``` inside a line is text', () => {
+    const a = k.splitForDiscord('a'.repeat(1870) + '\n```js\nconst x = 1;\n```', { fences: true });
+    assert.deepEqual(a, ['a'.repeat(1870), '```js\nconst x = 1;\n```']);
+    const b = k.splitForDiscord('```js\n' + 'x'.repeat(1868) + '\n```\nafter', { fences: true });
+    assert.deepEqual(b, ['```js\n' + 'x'.repeat(1868) + '\n```', 'after']);
+    assert.ok(k.splitForDiscord('```js\r\n' + 'const a = 1;\r\n'.repeat(5) + '```', { limit: 40, fences: true }).every(p => p.startsWith('```js')));
+    assert.deepEqual(k.splitForDiscord('"q"; ```ab b word aZ. ```"q"; ', { limit: 34, fences: true })[0], '"q"; ');
+    const c = 'x'.repeat(27) + '```not a fence\nplain text after';
+    assert.equal((k.splitForDiscord(c, { limit: 50, fences: true }).join('').match(/```/g) ?? []).length, 1);
+    // random text: every piece within the limit, no piece with an unclosed block, all other characters kept
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const parts = ['```', '```ts\n', '\n', 'あ ', '😀', '`x`', 'long'.repeat(12), '\n```\n', ' '];
+    for (let i = 0; i < 3000; i++) {
+      const text = Array.from({ length: 1 + rnd(30) }, () => parts[rnd(parts.length)]).join('') + '\nend';
+      const paired = (text.match(/`{3,}/g) ?? []).length % 2 === 0;
+      const pieces = k.splitForDiscord(text, { limit: 40 + rnd(40), fences: true });
+      if (paired) for (const p of pieces) assert.equal((p.match(/`{3,}/g) ?? []).length % 2, 0, JSON.stringify({ text, pieces }));
+      const letters = (s: string) => s.replace(/[`\s]|ts/g, '');
+      assert.equal(letters(pieces.join('\n')), letters(text), JSON.stringify({ text, pieces }));
+    }
+  });
+
+  test('a custom emoji reaction is found and removed', async () => {
+    const removed: string[] = [];
+    const id = '123456789012345678';
+    const cache = new Map([[id, { me: true, users: { remove: async (u: string) => { removed.push(u); } } }]]);
+    const message = { client: { user: { id: '1' } }, reactions: { cache } } as never;
+    for (const form of [`<a:loading:${id}>`, `<:loading:${id}>`, `loading:${id}`, `a:loading:${id}`, id]) {
+      assert.ok(k.hasOwnReaction(message, form), form);
+      await k.removeOwnReaction(message, form);
+    }
+    assert.equal(removed.length, 5);
+  });
+
+  test('createSteps keeps drawing when onRenderError throws', async () => {
+    let n = 0;
+    const s = k.createSteps('T', ['a'], async () => { if (n++ === 0) throw new Error('x'); }, { minIntervalMs: 0, onRenderError: () => { throw new Error('logger'); } });
+    s.start(0);
+    await s.flush();
+    s.done(0);
+    await s.flush();
+    assert.ok(n >= 2);
+  });
+
+  test('createRateLimiter: a gap longer than the window holds, and max 0 refuses with a number', () => {
+    let t = 0;
+    const rl = k.createRateLimiter({ max: 5, windowMs: 1000, minGapMs: 5000, now: () => t });
+    assert.ok(rl.reserve('a').ok);
+    t = 2000;
+    assert.deepEqual(rl.reserve('a'), { ok: false, retryAfterMs: 3000, retryAt: 5000 });
+    assert.deepEqual(k.createRateLimiter({ max: 0, windowMs: 1000, now: () => 0 }).reserve('a'), { ok: false, retryAfterMs: 1000, retryAt: 1000 });
+  });
+
+  test('state files: long names, and two readers quarantining at once', async (t) => {
+    const { mkdtemp, rm, writeFile, readdir } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'kit-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    for (const name of ['n'.repeat(240), 'あ'.repeat(80)]) {
+      await k.writeFileAtomic(join(dir, name), '1');
+      k.writeFileAtomicSync(join(dir, name), '2');
+    }
+    const bad = join(dir, 'state.json');
+    await writeFile(bad, '{broken');
+    const read = () => k.readJsonFile(bad, { empty: () => 'empty', onCorrupt: 'quarantine' });
+    assert.deepEqual(await Promise.all([read(), read()]), ['empty', 'empty']);
+    assert.equal((await readdir(dir)).filter(f => f.startsWith('state.json.corrupt-')).length, 1);
+  });
+
+  test('small limits: no messages for limit 0, min_values within the options, each mention once', async () => {
+    let fetched = 0;
+    const channel = { messages: { fetch: async () => { fetched++; return new Map([['1', { id: '1' }]]); } } };
+    for await (const _ of k.iterateMessages(channel as never, { limit: 0 })) assert.fail('no message expected');
+    assert.equal(fetched, 0);
+    const s = k.select({ customId: 's', options: Array.from({ length: 30 }, (_, i) => ({ label: `${i}`, value: `${i}` })), minValues: 28, maxValues: 30 });
+    assert.deepEqual([s.min_values, s.max_values], [25, 25]);
+    const id = '123456789012345678';
+    assert.deepEqual(k.mentionOnly([id, id]).users, [id]);
+  });
+
+  test('downloadAttachment lets go of a body it does not read', async () => {
+    let signal: AbortSignal | undefined;
+    const fetch = (async (_u: URL, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return new Response('x', { status: 404 });
+    }) as unknown as typeof globalThis.fetch;
+    const r = await k.downloadAttachment({ url: 'https://cdn.discordapp.com/a.png' }, { maxBytes: 10, accept: ['image/png'], fetch } as never);
+    assert.deepEqual(r, { ok: false, reason: 'http', status: 404 });
+    assert.ok(signal?.aborted);
+  });
+});

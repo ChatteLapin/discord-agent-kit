@@ -34,6 +34,7 @@ export async function* iterateMessages<M extends MessageLike>(channel: Fetchable
   const forward = opts.after !== undefined;
   let cursor = forward ? opts.after : opts.before;
   let count = 0;
+  if (opts.limit !== undefined && opts.limit <= 0) return;
   for (let page = 0; page < maxPages; page++) {
     const req: { limit: number; before?: string; after?: string } = { limit: pageSize };
     if (cursor !== undefined) req[forward ? 'after' : 'before'] = cursor;

@@ -163,7 +163,7 @@ async function main(argv, opts = {}) {
             throw new constants_js_1.ReadError(constants_js_1.EXIT_CONFIG, "--thread and --threads cannot be used together");
         }
         let since = null;
-        if (args.since) {
+        if (args.since !== undefined) { // an empty value is an error, not "no limit"
             try {
                 since = (0, time_js_1.parseSince)(args.since, now);
             }

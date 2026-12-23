@@ -162,7 +162,7 @@ function select(spec) {
             ...(o.default ? { default: true } : {}),
         })),
         ...(spec.placeholder !== undefined ? { placeholder: (0, text_js_1.clip)(spec.placeholder, text_js_1.DISCORD_LIMITS.selectPlaceholder) } : {}),
-        ...(spec.minValues !== undefined ? { min_values: spec.minValues } : {}),
+        ...(spec.minValues !== undefined ? { min_values: Math.min(spec.minValues, options.length) } : {}),
         ...(spec.maxValues !== undefined ? { max_values: Math.min(spec.maxValues, options.length) } : {}),
         ...(spec.disabled ? { disabled: true } : {}),
     };

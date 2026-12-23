@@ -142,7 +142,7 @@ export function select(spec) {
             ...(o.default ? { default: true } : {}),
         })),
         ...(spec.placeholder !== undefined ? { placeholder: clip(spec.placeholder, L.selectPlaceholder) } : {}),
-        ...(spec.minValues !== undefined ? { min_values: spec.minValues } : {}),
+        ...(spec.minValues !== undefined ? { min_values: Math.min(spec.minValues, options.length) } : {}),
         ...(spec.maxValues !== undefined ? { max_values: Math.min(spec.maxValues, options.length) } : {}),
         ...(spec.disabled ? { disabled: true } : {}),
     };
