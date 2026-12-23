@@ -1211,6 +1211,8 @@ describe('fixes from the full review', () => {
     assert.deepEqual(a, ['a'.repeat(1870), '```js\nconst x = 1;\n```']);
     const b = k.splitForDiscord('```js\n' + 'x'.repeat(1868) + '\n```\nafter', { fences: true });
     assert.deepEqual(b, ['```js\n' + 'x'.repeat(1868) + '\n```', 'after']);
+    assert.ok(k.splitForDiscord('```js\r\n' + 'const a = 1;\r\n'.repeat(5) + '```', { limit: 40, fences: true }).every(p => p.startsWith('```js')));
+    assert.deepEqual(k.splitForDiscord('"q"; ```ab b word aZ. ```"q"; ', { limit: 34, fences: true })[0], '"q"; ');
     const c = 'x'.repeat(27) + '```not a fence\nplain text after';
     assert.equal((k.splitForDiscord(c, { limit: 50, fences: true }).join('').match(/```/g) ?? []).length, 1);
     // random text: every piece within the limit, no piece with an unclosed block, all other characters kept

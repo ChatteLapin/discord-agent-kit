@@ -95,7 +95,7 @@ function splitPlain(text, limit, wordBreak, fences = false) {
 /** Three or more backticks, anywhere: Discord opens and closes code blocks in the middle of a line too. */
 const FENCE = /`{3,}/g;
 /** The rest of an opening line when it is only a language name. */
-const LANGUAGE = /^([\w+\-.#]{1,15})[ \t]*(?:\n|$)/;
+const LANGUAGE = /^([\w+\-.#]{1,15})[ \t\r]*(?:\n|$)/;
 /**
  * The text's fences in order, each with the language after it ('' for none). An unpaired last one inside a line
  * is left out: it is shown as it is, not as a code block.
@@ -115,27 +115,34 @@ function balanceFences(pieces, fences) {
     const out = [];
     let open = null; // language of the code block the previous piece left open
     let seen = 0;
+    let moved = ''; // code sent on to the next piece with its opening fence
     pieces.forEach((piece, i) => {
         const wasOpen = open;
         let lang = open;
         let from = 0;
         let to = piece.length;
+        const carried = moved;
+        moved = '';
         for (const m of [...piece.matchAll(FENCE)].slice(0, fences.length - seen)) {
             const name = fences[seen++];
             const end = m.index + m[0].length;
             if (lang !== null) {
                 lang = null;
                 // The block ends right here: it was closed in the previous piece already.
-                if (wasOpen !== null && from === 0 && piece.slice(0, m.index).trim() === '')
+                if (wasOpen !== null && from === 0 && carried === '' && piece.slice(0, m.index).trim() === '')
                     from = end;
                 continue;
             }
             lang = name;
             // Nothing after the opening line: the block starts in the next piece.
-            if (i < pieces.length - 1 && piece.slice(end + lang.length).trim() === '')
+            // The same when one word follows that is not a language but would look like one at the end of a piece.
+            const rest = piece.slice(end + lang.length);
+            if (i < pieces.length - 1 && (rest.trim() === '' || (lang === '' && rest.length <= 15 && !rest.includes('\n') && LANGUAGE.test(rest)))) {
                 to = m.index;
+                moved = rest.trim() === '' ? '' : rest;
+            }
         }
-        let body = piece.slice(from, to);
+        let body = (from === 0 ? carried : '') + piece.slice(from, to);
         if (from > 0)
             body = body.replace(/^[ \t]*\n/, '');
         if (to < piece.length)

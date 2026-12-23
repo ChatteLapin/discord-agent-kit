@@ -35,7 +35,7 @@ function hasDiscordCode(err, ...codes) {
 }
 const LOST_ON_THE_WAY = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT']);
 /**
- * True when a failed request may have been carried out anyway: a timeout, a connection lost on the way, or a 5xx.
+ * True when a failed request (an error from discord.js or fetch) may have been carried out anyway: a timeout, a connection lost on the way, or a 5xx.
  * Sending the same thing again could then post it twice.
  */
 function mayHaveArrived(err) {

@@ -17,7 +17,7 @@ export declare function discordErrorCode(err: unknown): number | undefined;
 /** True when the error carries one of these Discord error codes. */
 export declare function hasDiscordCode(err: unknown, ...codes: number[]): boolean;
 /**
- * True when a failed request may have been carried out anyway: a timeout, a connection lost on the way, or a 5xx.
+ * True when a failed request (an error from discord.js or fetch) may have been carried out anyway: a timeout, a connection lost on the way, or a 5xx.
  * Sending the same thing again could then post it twice.
  */
 export declare function mayHaveArrived(err: unknown): boolean;
