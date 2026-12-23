@@ -40,7 +40,7 @@ const re = (src) => new RegExp(src, "gu");
 export const REDACTIONS = [
     // Discord webhook URLs (re.I)
     [re(`${ci("http")}${ci("s")}?://(?:[\\p{L}\\p{N}_-]+\\.)?${ci("discord")}(?:${ci("app")})?\\.${ci("com")}` +
-            `/${ci("api")}/${ci("webhooks")}/${NOT_S}+`), KEY],
+            `/${ci("api")}(?:/${ci("v")}${D}+)?/${ci("webhooks")}/${NOT_S}+`), KEY],
     // Discord bot tokens
     [re(`${B}[A-Za-z0-9_-]{23,28}\\.[A-Za-z0-9_-]{6,7}\\.[A-Za-z0-9_-]{27,}`), KEY],
     // JWT
@@ -49,10 +49,10 @@ export const REDACTIONS = [
     [re(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), KEY],
     [re(`${B}xox[abprs]-[A-Za-z0-9-]{10,}`), KEY],
     [re(`${B}AKIA[0-9A-Z]{16}${B}`), KEY],
-    // key=value. A lookbehind instead of \b so prefixes such as read_token=… are caught too.
+    // key=value, also quoted as in JSON. A lookbehind instead of \b so prefixes such as read_token=… are caught too.
     // Only ASCII values of 6+ characters (prose such as "token: expired" in other scripts stays).
     [re(`(?<![${ALNUM_I}])(${ci("password")}|${ci("passwd")}|${ci("pwd")}|${ci("secret")}|${ci("token")}|` +
-            `${ci("api")}[_-]?${ci("key")})(${S}*[:=]${S}*)[${PRINTABLE_I}]{6,}`), "$1$2" + KEY],
+            `${ci("api")}[_-]?${ci("key")})(["']?${S}*[:=]${S}*["']?)[${PRINTABLE_I}]{6,}`), "$1$2" + KEY],
     // e-mail addresses
     [re(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`), PII],
     // card numbers with separators
@@ -67,9 +67,10 @@ export const REDACTIONS = [
 // 32+ character runs mixing letters and digits (API keys...). Git SHAs and long slugs are kept.
 const LONG_TOKEN = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g;
 const HEX_DIGEST = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-// Line separators become \n; other control and bidi characters are removed (no forged lines).
+// Line separators become \n; other control and bidi characters are removed (no forged lines), and so are
+// tag characters (U+E0000-E007F): invisible to people, but a model can read text hidden in them.
 const LINE_BREAKS = /\r\n|[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/g;
-const CONTROL_CHARS = /[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const CONTROL_CHARS = /[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]|\udb40[\udc00-\udc7f]/g;
 export function componentTexts(comps) {
     const out = [];
     for (const c of pyIter(comps)) {
@@ -109,7 +110,9 @@ export function authorLabel(m) {
     }
     if (truthy(get(a, "bot")))
         return `${displayName(a)} (bot)`;
-    return displayName(a);
+    const name = displayName(a);
+    // The last marker is the real one: a person may call themselves "monitor (webhook)".
+    return /\(\s*(?:webhook|bot|user)\s*\)/i.test(name.normalize("NFKC")) ? `${name} (user)` : name;
 }
 export function replaceMarkup(text, m) {
     const names = new Map();
@@ -208,7 +211,8 @@ export function applyBudget(recs, maxChars = TOTAL_MAX_CHARS) {
     let total = 0;
     for (let i = recs.length - 1; i >= 0; i--) {
         const r = recs[i];
-        const size = cpLen(r.text) + cpLen(r.author) + 24;
+        // + 2 per further line: they are printed indented
+        const size = cpLen(r.text) + 2 * (r.text.split("\n").length - 1) + cpLen(r.author) + 24;
         if (kept.length && total + size > maxChars)
             break;
         kept.push(r);

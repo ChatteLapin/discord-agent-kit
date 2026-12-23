@@ -19,16 +19,16 @@ export function createRateLimiter(opts) {
     return {
         reserve(key, at) {
             const t = at ?? now();
-            const list = (hits.get(key) ?? []).filter(x => t - x < opts.windowMs);
+            // Kept as long as either rule needs them: the gap may be longer than the window.
+            const list = (hits.get(key) ?? []).filter(x => t - x < Math.max(opts.windowMs, opts.minGapMs ?? 0));
+            const inWindow = list.filter(x => t - x < opts.windowMs);
             const last = list[list.length - 1];
-            if (opts.minGapMs && last !== undefined && t - last < opts.minGapMs) {
+            const gapWait = last === undefined ? 0 : Math.max((opts.minGapMs ?? 0) - (t - last), 0);
+            const windowWait = inWindow.length >= opts.max ? opts.windowMs - (t - (inWindow[0] ?? t)) : 0;
+            // Both may refuse: say when both are free.
+            const wait = Math.max(gapWait, windowWait);
+            if (wait > 0) {
                 hits.set(key, list);
-                const wait = opts.minGapMs - (t - last);
-                return { ok: false, retryAfterMs: wait, retryAt: t + wait };
-            }
-            if (list.length >= opts.max) {
-                hits.set(key, list);
-                const wait = opts.windowMs - (t - list[0]);
                 return { ok: false, retryAfterMs: wait, retryAt: t + wait };
             }
             list.push(t);
@@ -326,12 +326,16 @@ export function writeFileAtomic(path, data, opts = {}) {
     });
     return result;
 }
+/** A temporary name beside the target. The target's name is cut (to 50 characters), so a long one still fits. */
+function tempName(path) {
+    return `.${[...basename(path)].slice(0, 50).join('')}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+}
 async function writeAtomicNow(path, data, opts) {
     const mode = opts.mode ?? 0o600;
     const fsync = opts.fsync ?? true;
     const dir = dirname(path);
     await mkdir(dir, { recursive: true, mode: opts.dirMode ?? 0o700 });
-    const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+    const tmp = join(dir, tempName(path));
     let fh;
     try {
         fh = await open(tmp, 'wx', mode);
@@ -376,7 +380,7 @@ export function writeFileAtomicSync(path, data, opts = {}) {
     const fsync = opts.fsync ?? true;
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: opts.dirMode ?? 0o700 });
-    const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+    const tmp = join(dir, tempName(path));
     let fd;
     try {
         fd = openSync(tmp, 'wx', mode);
@@ -445,9 +449,17 @@ export async function readJsonFile(path, opts) {
         return parsed.value;
     if ((opts.onCorrupt ?? 'throw') === 'throw')
         throw parsed.error;
-    const movedTo = quarantineTarget(path, opts);
-    if (movedTo)
-        await rename(path, movedTo);
+    let movedTo = quarantineTarget(path, opts);
+    if (movedTo) {
+        try {
+            await rename(path, movedTo);
+        }
+        catch (err) {
+            if (err.code !== 'ENOENT')
+                throw err;
+            movedTo = undefined; // another reader moved it first
+        }
+    }
     return corruptToEmpty(path, movedTo, parsed.error, opts);
 }
 /** readJsonFile without a Promise, with the same options and behaviour. */
@@ -466,9 +478,17 @@ export function readJsonFileSync(path, opts) {
         return parsed.value;
     if ((opts.onCorrupt ?? 'throw') === 'throw')
         throw parsed.error;
-    const movedTo = quarantineTarget(path, opts);
-    if (movedTo)
-        renameSync(path, movedTo);
+    let movedTo = quarantineTarget(path, opts);
+    if (movedTo) {
+        try {
+            renameSync(path, movedTo);
+        }
+        catch (err) {
+            if (err.code !== 'ENOENT')
+                throw err;
+            movedTo = undefined; // another reader moved it first
+        }
+    }
     return corruptToEmpty(path, movedTo, parsed.error, opts);
 }
 function parseJsonState(path, text, opts) {

@@ -6,7 +6,7 @@ export interface ProgressOptions {
     text: string;
     /** Reaction added to the original message while working. Default "⏳"; null for none. */
     reaction?: string | null;
-    /** Reaction added to the original message on success. Default none. */
+    /** Reaction added to the original message once done() has shown the result. Default none. */
     successReaction?: string | null;
     /** Reaction added to the original message on failure. Default "❌"; null for none. */
     failReaction?: string | null;
@@ -19,7 +19,8 @@ export interface OverflowOptions {
     /**
      * For text results longer than one message: "reply" splits the text, puts the first piece in the progress
      * reply and sends the rest as replies to it. The continuation replies ping nobody, whatever allowedMentions says
-     * (a mention in the first piece is not repeated). Default: no splitting (an overlong edit fails and returns false).
+     * (a mention in the first piece is not repeated). Default: no splitting: an overlong
+     * edit fails and returns false (with `componentsV2`, the text is cut to 4000 characters instead).
      */
     overflow?: 'reply';
     /** How the text is split when overflow is "reply". Default: splitForDiscord's defaults. */
@@ -44,7 +45,10 @@ export interface Progress {
     readonly finished: boolean;
     /** Replace the reply's text with a progress note. Best effort: returns false if the edit failed. */
     update(text: string): Promise<boolean>;
-    /** Replace the reply with the result (text or full edit options) and remove the working reaction. */
+    /**
+     * Replace the reply with the result (text or full edit options) and remove the working reaction.
+     * Returns false when the result could not be shown; the success reaction is not added then.
+     */
     done(result: string | MessageEditOptions, opts?: DoneOptions): Promise<boolean>;
     /** Replace the reply with a failure notice, remove the working reaction and add the failure reaction. */
     fail(text: string, opts?: OverflowOptions): Promise<boolean>;

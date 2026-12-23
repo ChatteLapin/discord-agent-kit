@@ -1,7 +1,16 @@
 import { SUPPRESS_NOTIFICATIONS, addFlag, withMentions } from './components.js';
-import { hasDiscordCode, DiscordErrorCode, discordErrorCode } from './errors.js';
+import { hasDiscordCode, DiscordErrorCode, discordErrorCode, mayHaveArrived } from './errors.js';
 import { NO_MENTIONS, mentionOnly } from './mentions.js';
 import { splitForDiscord } from './text.js';
+/** Run a caller's logging callback. Its own errors are ignored: these functions promise not to throw. */
+function report(fn) {
+    try {
+        fn();
+    }
+    catch {
+        // ignore a failing logger
+    }
+}
 async function sendPieces(first, rest, content, opts) {
     const pieces = splitForDiscord(content, opts);
     const mentions = (i) => (typeof opts.allowedMentions === 'function' ? opts.allowedMentions(i) : opts.allowedMentions) ?? NO_MENTIONS;
@@ -16,7 +25,7 @@ async function sendPieces(first, rest, content, opts) {
                     continue;
                 }
                 catch (err) {
-                    if (!opts.retryWithoutFiles)
+                    if (!opts.retryWithoutFiles || mayHaveArrived(err))
                         throw err;
                     opts.onFilesRejected?.(err);
                 }
@@ -77,7 +86,7 @@ export async function sendTo(client, channelId, payload, opts = {}) {
         return await channel.send(body);
     }
     catch (err) {
-        opts.onError?.(err);
+        report(() => opts.onError?.(err));
         return null;
     }
 }
@@ -120,7 +129,7 @@ export async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
     const r = await sendDM(message.author, dmPayload);
     if (r.ok)
         return 'dm';
-    opts.onDmError?.(r.error, r.code);
+    report(() => opts.onDmError?.(r.error, r.code));
     if ((opts.fallbackOn ?? 'closed') === 'closed' && !hasDiscordCode(r.error, DiscordErrorCode.CannotSendMessagesToThisUser))
         return null;
     try {
@@ -129,7 +138,7 @@ export async function dmOrReply(message, dmPayload, replyPayload, opts = {}) {
         return 'reply';
     }
     catch (err) {
-        opts.onReplyError?.(err);
+        report(() => opts.onReplyError?.(err));
         return null;
     }
 }

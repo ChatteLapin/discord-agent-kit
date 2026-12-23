@@ -126,16 +126,25 @@ function checkSaveDir(path) {
     const refuse = () => {
         throw new constants_js_1.ReadError(constants_js_1.EXIT_CONFIG, `could not check with git whether the save directory is tracked: ${path}`);
     };
-    const inside = (0, node_child_process_1.spawnSync)("git", ["-C", base, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "pipe"] });
+    const inside = (0, node_child_process_1.spawnSync)("git", ["-C", base, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C" } });
     if (gitFailed(inside))
+        refuse();
+    // Git also fails when it does not trust the repository (another owner) or the repository is broken.
+    // Only "there is no repository here or above" counts as outside.
+    if (!inside.error && inside.status !== 0 && !/not a git repository \(or any/.test(inside.stderr ?? ""))
         refuse();
     if (!inside.error && (inside.stdout ?? "").trim() === "true") {
         // Inside a work tree: only places ignored by .gitignore etc.
-        // check-ignore works on paths that do not exist yet (exit 0 = ignored, 1 = not ignored).
-        const ignored = (0, node_child_process_1.spawnSync)("git", ["-C", base, "check-ignore", "-q", d + "/"], { timeout: 10000, stdio: ["ignore", "pipe", "pipe"] });
-        if (ignored.error !== undefined || ignored.status === null || ignored.status > 1)
-            refuse();
-        if (ignored.status !== 0) {
+        // Ask about file names like the ones saved here, not about the directory: "shots/*" with "!shots/*.png"
+        // ignores the directory's contents but not the pictures. check-ignore works on paths that do not exist yet
+        // (exit 0 = ignored, 1 = not ignored).
+        const allIgnored = [...new Set(constants_js_1.IMAGE_EXTS.values())].every((ext) => {
+            const ignored = (0, node_child_process_1.spawnSync)("git", ["-C", base, "check-ignore", "-q", (0, node_path_1.join)(d, `100000000000000000-0.${ext}`)], { timeout: 10000, stdio: ["ignore", "pipe", "pipe"] });
+            if (ignored.error !== undefined || ignored.status === null || ignored.status > 1)
+                refuse();
+            return ignored.status === 0;
+        });
+        if (!allIgnored) {
             throw new constants_js_1.ReadError(constants_js_1.EXIT_CONFIG, `save directory is inside a git work tree and not ignored: ${path}; use a place outside git or inside .gitignore`);
         }
     }
@@ -205,7 +214,9 @@ async function saveImages(pairs, saveDir, download, err) {
         if (!(0, py_js_1.asciiDigits)(mid))
             continue;
         const paths = [];
-        const atts = (0, py_js_1.pyIter)((0, py_js_1.get)(m, "attachments"));
+        // The message's own attachments, then those of the messages it forwards (listed in the text as well)
+        const atts = [m, ...(0, py_js_1.pyIter)((0, py_js_1.get)(m, "message_snapshots")).map((s) => (0, py_js_1.get)((0, py_js_1.or)(s, {}), "message"))]
+            .flatMap((x) => (0, py_js_1.pyIter)((0, py_js_1.get)((0, py_js_1.or)(x, {}), "attachments")));
         for (let i = 0; i < atts.length; i++) {
             const a = atts[i];
             if (!(0, py_js_1.isDict)(a))

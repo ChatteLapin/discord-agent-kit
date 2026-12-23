@@ -103,6 +103,7 @@ async function downloadAttachment(att, opts) {
     }
     finally {
         clearTimeout(timer);
+        controller.abort(); // lets go of a body that was not read (refused type, HTTP error, redirect)
     }
 }
 /** A short English description of why an attachment was not downloaded or was rejected, for logs. */

@@ -79,12 +79,13 @@ export interface HandleComponentOptions {
  * Handle a button or select menu on one of the bot's messages, robustly:
  * acknowledge it (a refusal is tolerated), remove the components and show busyText, run the work,
  * then show the result. On failure, show errorText and put the original components back.
+ * If the busy text cannot be shown, the work still runs (the components may stay pressable meanwhile).
  *
  * Results are shown by editing the bot's message directly rather than through the interaction token,
  * so they appear even when Discord refused the acknowledgement or the token expired. Ephemeral messages
  * cannot be edited that way, so for them the interaction (editReply) is used.
- * On a Components V2 message, texts are shown in a container and `components: 'keep'` keeps the original
- * action rows below it. Preventing double work (pressing again after a failure) is up to run().
+ * On a Components V2 message, texts are shown in a container, and "the original components" are its buttons
+ * and select menus, in action rows below that container (also those that were inside a container or a section). Preventing double work (pressing again after a failure) is up to run().
  */
 export declare function handleComponent(interaction: MessageComponentInteraction, opts: HandleComponentOptions): Promise<'done' | 'failed'>;
 export interface ModalField {

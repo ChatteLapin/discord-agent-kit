@@ -145,6 +145,7 @@ export async function downloadAttachment(att: AttachmentLike | string, opts: Dow
     return { ok: false, reason: 'network', error: err instanceof Error ? err.message : String(err) };
   } finally {
     clearTimeout(timer);
+    controller.abort(); // lets go of a body that was not read (refused type, HTTP error, redirect)
   }
 }
 

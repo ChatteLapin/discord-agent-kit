@@ -49,15 +49,22 @@ function clip(text, max, opts = {}) {
     return text.slice(0, safeCut(text, max - ellipsis.length)) + ellipsis;
 }
 /** Cut an overlong line into pieces of at most `limit`. */
-function cutLine(line, limit, wordBreak) {
+function cutLine(line, limit, wordBreak, fences) {
     const out = [];
     let rest = line;
     while (rest.length > limit) {
-        let cut = safeCut(rest, limit);
+        // A limit of 1 cannot hold an emoji (2 units): go over it rather than never end.
+        let cut = safeCut(rest, limit) || 2;
         if (wordBreak) {
             const space = rest.lastIndexOf(' ', cut - 1);
             if (space >= Math.floor(limit / 2))
                 cut = space + 1;
+        }
+        if (fences) {
+            // Keep ``` and the language after it in one piece: move both to the next one.
+            const m = /(?:`{3,}[\w+\-.#]{0,15}|`+)$/.exec(rest.slice(0, cut));
+            if (m && m.index > 0 && /[`\w+\-.#]/.test(rest[cut]))
+                cut = m.index;
         }
         out.push(rest.slice(0, cut));
         rest = rest.slice(cut);
@@ -65,12 +72,12 @@ function cutLine(line, limit, wordBreak) {
     out.push(rest);
     return out;
 }
-function splitPlain(text, limit, wordBreak) {
+function splitPlain(text, limit, wordBreak, fences = false) {
     const chunks = [];
     let current = '';
     let has = false; // current holds at least one line (it may be the empty string)
     for (const rawLine of text.split('\n')) {
-        const pieces = rawLine.length > limit ? cutLine(rawLine, limit, wordBreak) : [rawLine];
+        const pieces = rawLine.length > limit ? cutLine(rawLine, limit, wordBreak, fences) : [rawLine];
         for (const line of pieces) {
             if (!has) {
                 current = line;
@@ -90,7 +97,64 @@ function splitPlain(text, limit, wordBreak) {
     const nonBlank = chunks.filter(c => c.trim() !== '');
     return nonBlank.length > 0 ? nonBlank : [text.slice(0, safeCut(text, limit))];
 }
-const FENCE = /^\s*```(\S*)/;
+/** Three or more backticks, anywhere: Discord opens and closes code blocks in the middle of a line too. */
+const FENCE = /`{3,}/g;
+/** The rest of an opening line when it is only a language name. */
+const LANGUAGE = /^([\w+\-.#]{1,15})[ \t]*(?:\n|$)/;
+/**
+ * The text's fences in order, each with the language after it ('' for none). An unpaired last one inside a line
+ * is left out: it is shown as it is, not as a code block.
+ */
+function fencesOf(text) {
+    const all = [...text.matchAll(FENCE)];
+    const last = all[all.length - 1];
+    if (last && all.length % 2 === 1) {
+        const lineStart = text.lastIndexOf('\n', last.index) + 1;
+        if (text.slice(lineStart, last.index).trim() !== '')
+            all.pop();
+    }
+    return all.map(m => LANGUAGE.exec(text.slice(m.index + m[0].length, m.index + m[0].length + 32))?.[1] ?? '');
+}
+/** Close the code block left open at the end of each piece and reopen it in the next. */
+function balanceFences(pieces, fences) {
+    const out = [];
+    let open = null; // language of the code block the previous piece left open
+    let seen = 0;
+    pieces.forEach((piece, i) => {
+        const wasOpen = open;
+        let lang = open;
+        let from = 0;
+        let to = piece.length;
+        for (const m of [...piece.matchAll(FENCE)].slice(0, fences.length - seen)) {
+            const name = fences[seen++];
+            const end = m.index + m[0].length;
+            if (lang !== null) {
+                lang = null;
+                // The block ends right here: it was closed in the previous piece already.
+                if (wasOpen !== null && from === 0 && piece.slice(0, m.index).trim() === '')
+                    from = end;
+                continue;
+            }
+            lang = name;
+            // Nothing after the opening line: the block starts in the next piece.
+            if (i < pieces.length - 1 && piece.slice(end + lang.length).trim() === '')
+                to = m.index;
+        }
+        let body = piece.slice(from, to);
+        if (from > 0)
+            body = body.replace(/^[ \t]*\n/, '');
+        if (to < piece.length)
+            body = body.replace(/\n$/, '');
+        if (wasOpen !== null && from === 0)
+            body = '```' + wasOpen + '\n' + body;
+        if (lang !== null && to === piece.length)
+            body += '\n```';
+        open = lang;
+        if (body.trim() !== '')
+            out.push(body);
+    });
+    return out;
+}
 /**
  * Split text into pieces of at most `limit` characters, at line breaks where possible.
  * A line longer than the limit is cut inside the line (never inside a surrogate pair).
@@ -109,21 +173,7 @@ function splitForDiscord(text, opts = {}) {
     const reserve = 3 + 15 + 1 + 4;
     if (limit <= reserve + 10)
         return splitPlain(text, limit, o.wordBreak ?? false);
-    const pieces = splitPlain(text, limit - reserve, o.wordBreak ?? false);
-    const out = [];
-    let openLang = null; // language of the code block left open by the previous piece
-    for (const piece of pieces) {
-        let body = openLang !== null ? '```' + openLang + '\n' + piece : piece;
-        let lang = openLang;
-        for (const line of piece.split('\n')) {
-            const m = FENCE.exec(line);
-            if (m)
-                lang = lang === null ? (m[1] ?? '').slice(0, 15) : null;
-        }
-        if (lang !== null)
-            body += '\n```';
-        openLang = lang;
-        out.push(body);
-    }
-    return out;
+    const pieces = splitPlain(text, limit - reserve, o.wordBreak ?? false, true);
+    const out = balanceFences(pieces, fencesOf(text));
+    return out.length > 0 ? out : pieces.slice(0, 1);
 }

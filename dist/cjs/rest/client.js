@@ -107,8 +107,10 @@ function createDiscordRest(options = {}) {
             headers['Content-Type'] = contentType;
         for (let attempt = 0;; attempt++) {
             let res;
+            let raw;
             try {
                 res = await doFetch(url, { method, headers, ...(body !== undefined ? { body } : {}), signal: AbortSignal.timeout(timeoutMs) });
+                raw = await res.text(); // may fail too: the connection can break after the headers
             }
             catch (err) {
                 if (retryable && attempt < maxRetries) {
@@ -118,7 +120,7 @@ function createDiscordRest(options = {}) {
                 const timeout = err?.name === 'TimeoutError';
                 throw new DiscordHTTPError({ status: 0, method, url, body: { message: timeout ? 'timed out' : 'network error' } });
             }
-            const data = parse(await res.text());
+            const data = parse(raw);
             if (res.status === 429) {
                 const wait = waitMs(data, res.headers.get('retry-after'));
                 if (attempt < maxRetries && wait !== null && wait <= maxWaitMs) {

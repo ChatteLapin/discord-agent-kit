@@ -160,7 +160,7 @@ export async function main(argv, opts = {}) {
             throw new ReadError(EXIT_CONFIG, "--thread and --threads cannot be used together");
         }
         let since = null;
-        if (args.since) {
+        if (args.since !== undefined) { // an empty value is an error, not "no limit"
             try {
                 since = parseSince(args.since, now);
             }

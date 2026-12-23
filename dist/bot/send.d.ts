@@ -10,7 +10,10 @@ export interface ChunkOptions extends SplitOptions {
     allowedMentions?: AllowedMentions | ((index: number) => AllowedMentions);
     /** Attachments sent with the first piece. */
     files?: MessageCreateOptions['files'];
-    /** If the first piece is rejected with its files (too large, say), send it again without them. Default false. */
+    /**
+     * If the first piece is rejected with its files (too large, say), send it again without them. Default false.
+     * After a timeout, a lost connection or a 5xx the error is thrown instead: the message may have been posted.
+     */
     retryWithoutFiles?: boolean;
     /** Called with the error when the files were rejected and the piece is sent again without them. */
     onFilesRejected?: (err: unknown) => void;
