@@ -9,7 +9,9 @@ AI エージェント (Claude Code など) に、決めた Discord のチャン�
 - **`@chattelapin/discord-agent-kit/rest`**: gateway にも discord.js にも繋がずに、HTTP だけで Discord を使う部品。送るだけのサービスや、インタラクションを HTTP で受ける場合に使う。REST の窓口 (回数の上限を待つ・再試行・時間切れ・トークンを含まないエラー)・メッセージ・webhook・インタラクションの署名の検証と返事。部品の JSON (`/bot` の builder) はそのまま使える。一覧は [README.md](README.md#without-a-gateway-connection-rest)。
 - **`@chattelapin/discord-agent-kit/util`**: Discord と関係ない小道具。回数の上限 (時間の窓)・1 日などの決まった区切りの上限 (キーごと + 全体、まとめて取る・返す・保存して再起動をまたぐ)・キーごとの順番待ち・処理中のキーを断る (ボタンの連打)・エラーの文・鍵のファイルを読む (600 より緩ければ断る)・状態ファイルを一度に書き換える (一時ファイル + rename、既定 600)・状態ファイルを読む (壊れていたら退避もできる)・接続を拒否されたあいだだけ送り直す (再起動中の API など。届いていない要求だけを送り直す)。
 
-2 つは別の入口。読む道具は bot 用の部品も discord.js も読み込まない (テストで確かめている)。
+- **`discord-shot`** (CLI と `@chattelapin/discord-agent-kit/shot`、実行時の依存なし): 送る前のメッセージを絵 (PNG) にする。本文の記法・埋め込み・ボタン・選択・Components V2 を描く。トークンは要らず、外へは何も送らない。上限の超過など、Discord に断られる理由も返す。Chromium か Chrome が要る。本物に近いが同じではないので、折り返しの位置は当てにしない。使い方は [README.md](README.md#a-picture-before-sending-discord-shot)。
+
+それぞれ別の入口。読む道具は bot 用の部品も discord.js も読み込まない (テストで確かめている)。
 
 ## なぜ作ったか
 

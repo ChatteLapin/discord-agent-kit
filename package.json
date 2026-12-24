@@ -1,7 +1,7 @@
 {
   "name": "@chattelapin/discord-agent-kit",
   "version": "0.6.0",
-  "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), plus small discord.js bot helpers.",
+  "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), pictures of messages before they are sent, and small discord.js bot helpers.",
   "license": "MIT",
   "author": "ChatteLapin",
   "repository": {
@@ -13,7 +13,8 @@
     "node": ">=20"
   },
   "bin": {
-    "discord-read": "dist/reader/cli.js"
+    "discord-read": "dist/reader/cli.js",
+    "discord-shot": "dist/shot/cli.js"
   },
   "exports": {
     "./reader": {
@@ -46,6 +47,16 @@
         "default": "./dist/cjs/rest/index.js"
       }
     },
+    "./shot": {
+      "import": {
+        "types": "./dist/shot/index.d.ts",
+        "default": "./dist/shot/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/shot/index.d.ts",
+        "default": "./dist/cjs/shot/index.js"
+      }
+    },
     "./util": {
       "import": {
         "types": "./dist/bot/util.d.ts",
@@ -66,7 +77,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type: 'commonjs'}))\" && chmod +x dist/reader/cli.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type: 'commonjs'}))\" && chmod +x dist/reader/cli.js dist/shot/cli.js",
     "type-check": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "test:cjs": "node test/cjs/run.cjs"
@@ -98,6 +109,9 @@
       ],
       "util": [
         "dist/cjs/bot/util.d.ts"
+      ],
+      "shot": [
+        "dist/cjs/shot/index.d.ts"
       ]
     }
   }

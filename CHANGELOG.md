@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- shot: new `discord-shot` command and `/shot` entry point: a picture (PNG) of a message before it is sent. Takes Markdown or the payload (content, embeds, buttons and selects, Components V2, files), dark or light, any width, and long text split into several messages. Reports the characters of each message and why Discord would refuse it. Uses an installed Chromium or Chrome over a pipe; no token, no network, no npm dependency.
+
 ## 0.6.0 — 2026-12-24
 
 Fixes from a full review. Nothing needs changing in calling code.
