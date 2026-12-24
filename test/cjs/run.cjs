@@ -25,6 +25,7 @@ assert.equal(typeof util.createKeyedQueue, 'function');
 assert.equal(typeof util.retryWhileRefused, 'function');
 assert.equal(util.isConnectionRefused({ code: 'ECONNREFUSED' }), true);
 assert.equal(typeof reader.main, 'function');
+assert.match(fromHere('@chattelapin/discord-agent-kit/shot').renderMessages('**a**').html, /<strong>a<\/strong>/);
 assert.match(require.resolve('@chattelapin/discord-agent-kit/bot', { paths: [here] }), /dist[\\/]cjs[\\/]bot[\\/]index\.js$/);
 console.log('require: ok');
 

@@ -6,8 +6,9 @@ Let an AI agent (Claude Code, for example) read the Discord channels you choose 
 
 - **`discord-read`** (CLI, zero runtime dependencies): reads recent messages from channels listed in a config file, over Discord's REST API with `GET` requests only. It never connects to the gateway and has no code that writes to Discord.
 - **`@chattelapin/discord-agent-kit/bot`**: helpers for discord.js bots — reply at once and update that reply while work runs, remove only your own reaction, split long text at line breaks.
+- **`discord-shot`** (CLI and `/shot`, zero runtime dependencies): a picture of a message before it is sent, embeds, buttons and Components V2 included. No token, and nothing leaves the machine.
 
-The two parts are separate entry points. The reader does not import the bot helpers or discord.js (a test checks this).
+They are separate entry points. The reader does not import the bot helpers or discord.js (a test checks this).
 
 ## Why
 
@@ -33,7 +34,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.6.0
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.7.0
 ```
 
 Put the bot token in a file only you can read:
@@ -166,12 +167,46 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 | Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`), `parseWebhookUrl` |
 | HTTP interactions | `verifyInteractionRequest` (Ed25519, timestamp age), `interactionPublicKey`, `messageResponse`, `deferResponse`, `editOriginalResponse`, `followUp`, `InteractionType`, `InteractionResponseType` |
 
+## A picture before sending (`discord-shot`)
+
+Changed how a message is laid out? Look at it without posting it anywhere. An agent can do the same: write the message, take the picture, look at it, fix it.
+
+```bash
+echo '# Morning report' | discord-shot -o report.png      # Markdown from standard input
+discord-shot message.json -o message.png --width 390      # the payload you would send, at phone width
+discord-shot message.json -o message.png --file chart.png # images for attachment://chart.png
+discord-shot long.md -o long.png --split --light          # over 2000 characters: several messages
+```
+
+It prints JSON: the size, the characters of each message, and `problems` (common reasons Discord would refuse the message, such as too much text, too many fields or a missing Components V2 flag, and what is not drawn). An empty list does not promise that Discord accepts it.
+
+From code, `shootMessage` takes the same payload you give to `send`, builders included:
+
+```ts
+import { shootMessage } from '@chattelapin/discord-agent-kit/shot';
+
+const { png, problems } = await shootMessage({ embeds: [embed], components: [row] }, { width: 390 });
+```
+
+- **Needs Chromium or Chrome.** It uses `$DISCORD_SHOT_CHROMIUM`, a browser downloaded by Playwright, or one on `PATH`. Text needs fonts for its language, and emoji an emoji font. `renderMessages` returns the HTML without a browser.
+- **Close to Discord, not the same.** Fonts and spacing differ a little, so do not rely on where a line wraps. Mentions show their ID (or a name you pass from code), custom emoji show their `:name:`, and link previews, polls, stickers and modals are not drawn.
+- **Nothing is loaded.** An image with a web address is drawn as a box with its file name. The page runs no scripts and the browser has no network.
+- The picture shows the real text of your message. Use made-up text for a picture you will publish.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | OK (also when `problems` is not empty) |
+| 2 | Usage error |
+| 3 | No Chromium |
+| 4 | Timeout |
+| 5 | Other failure |
+
 ## Using the bot helpers in a project
 
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.6.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.7.0
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.

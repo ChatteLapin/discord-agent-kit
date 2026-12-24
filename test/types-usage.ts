@@ -1,7 +1,9 @@
 // Compile-only check: the helpers accept real discord.js objects without casts.
 // Not run by the tests (no *.test.ts suffix); `npm run type-check` covers it.
+import { EmbedBuilder, type MessageCreateOptions } from 'discord.js';
 import type { ButtonInteraction, ChatInputCommandInteraction, Client, Message, MessageReaction, PartialMessageReaction, TextChannel } from 'discord.js';
 import * as k from '../src/bot/index.js';
+import * as shot from '../src/shot/index.js';
 
 export async function usage(client: Client, message: Message, button: ButtonInteraction, command: ChatInputCommandInteraction, channel: TextChannel, reaction: MessageReaction | PartialMessageReaction) {
   await k.replyInChunks(message, 'text', { fences: true });
@@ -50,4 +52,10 @@ export async function usage(client: Client, message: Message, button: ButtonInte
     onRetry: ({ attempt, waitMs, error }) => console.warn(attempt, waitMs, k.isConnectionRefused(error)),
   });
   res.status.toFixed();
+}
+
+export async function shotUsage(message: MessageCreateOptions) {
+  const { png, problems } = await shot.shootMessage([message, { embeds: [new EmbedBuilder().setTitle('t')] }], { width: 390 });
+  png.byteLength.toFixed();
+  problems.join();
 }
