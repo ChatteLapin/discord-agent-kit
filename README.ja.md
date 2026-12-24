@@ -37,7 +37,7 @@ AI エージェント (Claude Code など) に、決めた Discord のチャン�
 [README.md](README.md) と同じ。Node.js 20 以上。
 
 ```bash
-npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.6.0
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.7.0
 ```
 
 ## ライセンス
