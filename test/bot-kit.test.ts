@@ -454,6 +454,98 @@ describe('interactions', () => {
     assert.equal(none, null);
   });
 
+  /** Follows discord.js: deferring and editing change the state, and the visibility is fixed by the defer. */
+  function fakeCommand(over: { deferred?: boolean; replied?: boolean; ephemeral?: boolean; refuse?: (name: string, n: number) => boolean } = {}) {
+    const calls: Array<[string, unknown]> = [];
+    const call = async (name: string, body: unknown) => {
+      calls.push([name, body]);
+      if (over.refuse?.(name, calls.length)) throw apiError(10062);
+    };
+    const i = {
+      deferred: over.deferred ?? false,
+      replied: over.replied ?? false,
+      ephemeral: over.ephemeral ?? null,
+      reply: (b: unknown) => call('reply', b),
+      async deferReply(b: { flags?: unknown }) { await call('deferReply', b); i.deferred = true; i.ephemeral = b.flags === k.EPHEMERAL; },
+      async editReply(b: unknown) { await call('editReply', b); i.replied = true; },
+      followUp: (b: unknown) => call('followUp', b),
+    };
+    return { i, calls };
+  }
+  const quiet = { allowedMentions: k.NO_MENTIONS };
+  const hidden = { ...quiet, flags: k.EPHEMERAL };
+
+  test('answerInChunks acknowledges before the work and keeps every piece ephemeral', async () => {
+    const { i, calls } = fakeCommand();
+    let seen = 0;
+    assert.equal(await k.answerInChunks(i, async () => { seen = calls.length; return 'aaaa\nbbbb\ncc'; }, { limit: 5 }), 'done');
+    assert.equal(seen, 1);
+    assert.deepEqual(calls, [
+      ['deferReply', { flags: k.EPHEMERAL }],
+      ['editReply', { content: 'aaaa', ...quiet }],
+      ['followUp', { content: 'bbbb', ...hidden }],
+      ['followUp', { content: 'cc', ...hidden }],
+    ]);
+  });
+
+  test('answerInChunks follows the visibility the caller deferred with', async () => {
+    const own = fakeCommand();
+    await k.answerInChunks(own.i, () => 'aa\nbb', { limit: 2, ephemeral: false });
+    assert.deepEqual(own.calls, [['deferReply', {}], ['editReply', { content: 'aa', ...quiet }], ['followUp', { content: 'bb', ...quiet }]]);
+    const open = fakeCommand({ deferred: true, ephemeral: false });
+    await k.answerInChunks(open.i, () => 'aa\nbb', { limit: 2 });
+    assert.deepEqual(open.calls, [['editReply', { content: 'aa', ...quiet }], ['followUp', { content: 'bb', ...quiet }]]);
+  });
+
+  test('answerInChunks stays ephemeral after a public reply, and leaves a pressed message alone', async () => {
+    // reply(); deferReply() + editReply(); deferUpdate() on a button
+    for (const state of [{ replied: true, ephemeral: false }, { deferred: true, replied: true, ephemeral: false }, { deferred: true }]) {
+      const { i, calls } = fakeCommand(state);
+      assert.equal(await k.answerInChunks(i, () => 'aa\nbb', { limit: 2 }), 'done');
+      assert.deepEqual(calls, [['followUp', { content: 'aa', ...hidden }], ['followUp', { content: 'bb', ...hidden }]]);
+    }
+    const open = fakeCommand({ replied: true, ephemeral: true });
+    await k.answerInChunks(open.i, () => 'aa', { ephemeral: false });
+    assert.deepEqual(open.calls, [['followUp', { content: 'aa', ...quiet }]]);
+  });
+
+  test('answerInChunks shows the error text, without overwriting a piece already sent', async () => {
+    const errors: unknown[] = [];
+    const a = fakeCommand();
+    const boom = new Error('boom');
+    assert.equal(await k.answerInChunks(a.i, () => { throw boom; }, { onError: e => { errors.push(e); throw new Error('logger'); } }), 'failed');
+    assert.deepEqual(errors, [boom]);
+    assert.deepEqual(a.calls.at(-1), ['editReply', { content: 'Something went wrong.', ...quiet }]);
+    const b = fakeCommand({ refuse: (_, n) => n === 3 });
+    assert.equal(await k.answerInChunks(b.i, () => 'aa\nbb', { limit: 2, errorText: () => 'cut short' }), 'failed');
+    assert.deepEqual(b.calls.slice(1).map(([name, x]) => [name, (x as { content: string }).content]), [['editReply', 'aa'], ['followUp', 'bb'], ['followUp', 'cut short']]);
+    const c = fakeCommand();
+    assert.equal(await k.answerInChunks(c.i, () => { throw boom; }, { errorText: null }), 'failed');
+    assert.equal(c.calls.length, 1);
+  });
+
+  test('answerInChunks does not run the work when it cannot answer', async () => {
+    const { i, calls } = fakeCommand({ refuse: () => true });
+    let ran = false;
+    const errors: unknown[] = [];
+    assert.equal(await k.answerInChunks(i, () => { ran = true; return 'x'; }, { onError: e => errors.push(e) }), 'failed');
+    assert.equal(ran, false);
+    assert.equal(errors.length, 1);
+    assert.equal(calls.length, 1);
+  });
+
+  test('addCommands posts one by one and stops at a refusal', async () => {
+    const posts: Array<[string, unknown]> = [];
+    const rest = { async post(route: string, o: { body: unknown }) { posts.push([route, o.body]); if ((o.body as { name: string }).name === 'bad') throw apiError(50035); } };
+    await k.addCommands(rest, { applicationId: 'A', guildId: 'G', commands: [{ toJSON: () => ({ name: 'x' }) }, { name: 'y' }] });
+    await assert.rejects(k.addCommands(rest, { applicationId: 'A', commands: [{ name: 'bad' }, { name: 'z' }] }));
+    assert.deepEqual(posts, [
+      ['/applications/A/guilds/G/commands', { name: 'x' }],
+      ['/applications/A/guilds/G/commands', { name: 'y' }],
+      ['/applications/A/commands', { name: 'bad' }],
+    ]);
+  });
+
   test('registerCommands picks the guild or global route', async () => {
     const puts: Array<[string, unknown]> = [];
     const rest = { async put(route: string, o: { body: unknown }) { puts.push([route, o.body]); } };

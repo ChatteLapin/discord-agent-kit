@@ -1,7 +1,7 @@
 import { EPHEMERAL, IS_COMPONENTS_V2, addFlag, hasFlag, textContainer, withMentions } from './components.js';
 import { DiscordErrorCode, hasDiscordCode } from './errors.js';
 import { NO_MENTIONS } from './mentions.js';
-import { DISCORD_LIMITS as L, clip } from './text.js';
+import { DISCORD_LIMITS as L, clip, splitForDiscord } from './text.js';
 /**
  * Build a custom ID from a prefix and parts: `customId('vote', pollId, 'yes')` → `"vote:123:yes"`.
  * Throws when a part contains the separator or the result is longer than 100 characters.
@@ -45,6 +45,66 @@ export async function replySafely(interaction, payload, opts = {}) {
     }
     catch {
         return false;
+    }
+}
+/**
+ * Answer a slash command with text that takes a while to make, or may be too long for one message:
+ * acknowledge at once (Discord waits 3 seconds), run the work, show the text in pieces.
+ * Every piece has the same visibility (ephemeral by default) and nobody is pinged.
+ *
+ * On failure errorText is shown; pieces already sent stay as they are. Never throws: returns "failed".
+ * When Discord refuses the acknowledgement there is nowhere to show an answer, so run() is not called.
+ * After the caller's own deferReply(), the answer keeps the visibility chosen there. After a reply() or a
+ * deferUpdate(), the text is sent as follow-ups (ephemeral by default, whatever the earlier message was).
+ */
+export async function answerInChunks(interaction, run, opts = {}) {
+    const acknowledged = interaction.deferred || interaction.replied;
+    // Only a deferReply() still waiting for its answer has fixed the visibility (discord.js then sets a boolean).
+    // After reply() each follow-up chooses its own, and after deferUpdate() editing would change the pressed message.
+    const pending = interaction.deferred && !interaction.replied && typeof interaction.ephemeral === 'boolean';
+    const ephemeral = (pending ? interaction.ephemeral : undefined) ?? opts.ephemeral ?? true;
+    const flags = ephemeral ? { flags: EPHEMERAL } : {};
+    const report = (err) => {
+        try {
+            opts.onError?.(err);
+        }
+        catch {
+            // ignore a failing logger
+        }
+    };
+    /** The first text takes the place of "thinking…"; the others are messages of their own. */
+    let waiting = pending || !acknowledged;
+    const show = async (content) => {
+        if (waiting)
+            await interaction.editReply({ content, allowedMentions: NO_MENTIONS });
+        else
+            await interaction.followUp({ content, allowedMentions: NO_MENTIONS, ...flags });
+        waiting = false;
+    };
+    try {
+        if (!acknowledged)
+            await interaction.deferReply(flags);
+    }
+    catch (err) {
+        report(err);
+        return 'failed';
+    }
+    try {
+        for (const piece of splitForDiscord(await run(), opts))
+            await show(piece);
+        return 'done';
+    }
+    catch (err) {
+        report(err);
+        try {
+            const t = opts.errorText === undefined ? 'Something went wrong.' : opts.errorText;
+            if (t !== null)
+                await show(clip(typeof t === 'function' ? t(err) : t, L.content));
+        }
+        catch {
+            // the error text could not be shown either
+        }
+        return 'failed';
     }
 }
 /** True for errors that only mean "this interaction can no longer be answered". */
@@ -235,14 +295,30 @@ export async function promptModal(interaction, opts) {
 }
 /** Command availability everywhere: server installs and user installs, in servers, the bot's DMs and other DMs. */
 export const EVERYWHERE = { integration_types: [0, 1], contexts: [0, 1, 2] };
+function commandsRoute(opts) {
+    return opts.guildId ? `/applications/${opts.applicationId}/guilds/${opts.guildId}/commands` : `/applications/${opts.applicationId}/commands`;
+}
+/** A builder's JSON, or the plain object as it is. */
+function toBody(command) {
+    return typeof command === 'object' && command !== null && 'toJSON' in command ? command.toJSON() : command;
+}
 /**
- * Register slash commands with Discord (replaces the existing set).
+ * Register slash commands with Discord. Replaces the existing set: commands not in the list are removed.
+ * To add or update some and leave the others alone, use `addCommands`.
  * `rest` is a discord.js REST instance with its token set. Pass `guildId` for instant server-only commands.
  */
 export async function registerCommands(rest, opts) {
-    const route = opts.guildId
-        ? `/applications/${opts.applicationId}/guilds/${opts.guildId}/commands`
-        : `/applications/${opts.applicationId}/commands`;
-    const body = opts.commands.map(c => (typeof c === 'object' && c !== null && 'toJSON' in c ? c.toJSON() : c));
-    await rest.put(route, { body });
+    await rest.put(commandsRoute(opts), { body: opts.commands.map(toBody) });
+}
+/**
+ * Add slash commands one by one. A command with the same name is updated, all others are left alone,
+ * so several programs (or a bot that registers one command at a time) can share an application.
+ * Throws on the first one Discord refuses; those before it stay registered.
+ *
+ * Without `guildId` the command appears in every server the bot is in. For a command that shows private data,
+ * pass the ID of your own server.
+ */
+export async function addCommands(rest, opts) {
+    for (const command of opts.commands)
+        await rest.post(commandsRoute(opts), { body: toBody(command) });
 }
