@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — 2026-12-26
+
+Nothing needs changing in calling code.
+
+- bot: `answerInChunks(interaction, run, opts?)` answers a slash command whose text takes a while to make or may be too long for one message: it acknowledges at once, runs the work and shows the text in pieces, all with the same visibility (ephemeral by default). A failure shows `errorText` without overwriting pieces already sent. Never throws.
+- bot: `addCommands(rest, { applicationId, guildId?, commands })` adds or updates slash commands and leaves the others alone. `registerCommands` still replaces the whole set.
+- README: what to check in a command that shows private data.
+
 ## 0.7.0 — 2026-12-24
 
 - shot: new `discord-shot` command and `/shot` entry point: a picture (PNG) of a message before it is sent. Takes Markdown or the payload (content, embeds, buttons and selects, Components V2, files), dark or light, any width, and long text split into several messages. Reports the characters of each message and why Discord would refuse it. Uses an installed Chromium or Chrome over a pipe; no token, no network, no npm dependency.

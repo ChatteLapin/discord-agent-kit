@@ -1,5 +1,6 @@
 /** Interactions: custom IDs, safe replies, routing, component handling and modals. */
-import type { ChatInputCommandInteraction, Interaction, InteractionReplyOptions, MessageComponentInteraction, ModalSubmitInteraction } from 'discord.js';
+import type { ChatInputCommandInteraction, Interaction, InteractionDeferReplyOptions, InteractionEditReplyOptions, InteractionReplyOptions, MessageComponentInteraction, ModalSubmitInteraction } from 'discord.js';
+import { type SplitOptions } from './text.js';
 /**
  * Build a custom ID from a prefix and parts: `customId('vote', pollId, 'yes')` → `"vote:123:yes"`.
  * Throws when a part contains the separator or the result is longer than 100 characters.
@@ -24,6 +25,31 @@ type Repliable = {
 export declare function replySafely(interaction: Repliable, payload: string | InteractionReplyOptions, opts?: {
     ephemeral?: boolean;
 }): Promise<boolean>;
+type Answerable = Repliable & {
+    /** Set by discord.js once the interaction was replied to or deferred. */
+    ephemeral?: boolean | null;
+    deferReply(options: InteractionDeferReplyOptions): Promise<unknown>;
+    editReply(options: InteractionEditReplyOptions): Promise<unknown>;
+};
+export interface AnswerOptions extends SplitOptions {
+    /** Only the person who used the command sees the answer. Default true. */
+    ephemeral?: boolean;
+    /** Shown when run() throws or a piece cannot be sent. Default "Something went wrong." Use null to show nothing. */
+    errorText?: string | null | ((err: unknown) => string);
+    /** Called with whatever went wrong, a refused acknowledgement included. */
+    onError?: (err: unknown) => void;
+}
+/**
+ * Answer a slash command with text that takes a while to make, or may be too long for one message:
+ * acknowledge at once (Discord waits 3 seconds), run the work, show the text in pieces.
+ * Every piece has the same visibility (ephemeral by default) and nobody is pinged.
+ *
+ * On failure errorText is shown; pieces already sent stay as they are. Never throws: returns "failed".
+ * When Discord refuses the acknowledgement there is nowhere to show an answer, so run() is not called.
+ * After the caller's own deferReply(), the answer keeps the visibility chosen there. After a reply() or a
+ * deferUpdate(), the text is sent as follow-ups (ephemeral by default, whatever the earlier message was).
+ */
+export declare function answerInChunks(interaction: Answerable, run: () => string | Promise<string>, opts?: AnswerOptions): Promise<'done' | 'failed'>;
 /** True for errors that only mean "this interaction can no longer be answered". */
 export declare function isExpiredInteraction(err: unknown): boolean;
 type Handler<I> = (interaction: I) => unknown | Promise<unknown>;
@@ -129,7 +155,8 @@ export declare const EVERYWHERE: {
     readonly contexts: readonly [0, 1, 2];
 };
 /**
- * Register slash commands with Discord (replaces the existing set).
+ * Register slash commands with Discord. Replaces the existing set: commands not in the list are removed.
+ * To add or update some and leave the others alone, use `addCommands`.
  * `rest` is a discord.js REST instance with its token set. Pass `guildId` for instant server-only commands.
  */
 export declare function registerCommands(rest: {
@@ -140,5 +167,22 @@ export declare function registerCommands(rest: {
     applicationId: string;
     guildId?: string;
     commands: unknown[];
+}): Promise<void>;
+/**
+ * Add slash commands one by one. A command with the same name is updated, all others are left alone,
+ * so several programs (or a bot that registers one command at a time) can share an application.
+ * Throws on the first one Discord refuses; those before it stay registered.
+ *
+ * Without `guildId` the command appears in every server the bot is in. For a command that shows private data,
+ * pass the ID of your own server.
+ */
+export declare function addCommands(rest: {
+    post(route: `/${string}`, options: {
+        body: unknown;
+    }): Promise<unknown>;
+}, opts: {
+    applicationId: string;
+    guildId?: string;
+    commands: readonly unknown[];
 }): Promise<void>;
 export {};

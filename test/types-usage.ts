@@ -1,6 +1,6 @@
 // Compile-only check: the helpers accept real discord.js objects without casts.
 // Not run by the tests (no *.test.ts suffix); `npm run type-check` covers it.
-import { EmbedBuilder, type MessageCreateOptions } from 'discord.js';
+import { EmbedBuilder, Events, type MessageCreateOptions } from 'discord.js';
 import type { ButtonInteraction, ChatInputCommandInteraction, Client, Message, MessageReaction, PartialMessageReaction, TextChannel } from 'discord.js';
 import * as k from '../src/bot/index.js';
 import * as shot from '../src/shot/index.js';
@@ -28,6 +28,11 @@ export async function usage(client: Client, message: Message, button: ButtonInte
   await channel.send({ content: 'hi', components: k.buttonRows([k.button({ customId: 'x' })]) });
   await k.handleComponent(button, { run: async () => ({ text: 'ok' }), errorText: 'failed' });
   await k.replySafely(command, 'hi');
+  await k.answerInChunks(command, async () => 'long', { fences: true, onError: e => console.warn(k.describeDiscordError(e)) });
+  await k.answerInChunks(button, () => 'long');
+  client.once(Events.ClientReady, c => {
+    k.addCommands(c.rest, { applicationId: c.application.id, guildId: 'G', commands: [{ name: 'ping', description: 'Ping' }] }).catch(console.error);
+  });
   await k.promptModal(button, { title: 't', fields: [{ id: 'a', label: 'A' }] });
   await k.promptModal(command, { title: 't', fields: [] });
   const route = k.createInteractionRouter({ commands: { ping: i => i.reply('pong') } });

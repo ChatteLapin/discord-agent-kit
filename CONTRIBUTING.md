@@ -34,7 +34,7 @@ If you already worked around it in your bot, say so and link nothing private: de
 [Semantic versioning](https://semver.org/). A tag `vX.Y.Z` is a release. Install a release from its tarball so lock files do not need git or SSH:
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.7.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.8.0
 ```
 
 Breaking changes raise the major version (the minor version while below 1.0) and come with migration notes in `CHANGELOG.md`.

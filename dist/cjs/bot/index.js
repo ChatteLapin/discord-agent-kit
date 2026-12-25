@@ -26,7 +26,7 @@ exports.settleMessage = exports.SETTLE_GONE_CODES = void 0;
  * - settle: settleMessage (close a question answered elsewhere)
  * - reactions: removeOwnReaction, reactSafely, hasOwnReaction, resolvePartials
  * - progress: startProgress (reply now, update, then result), createSteps (step list)
- * - interactions: customId, replySafely, createInteractionRouter, handleComponent, promptModal, registerCommands
+ * - interactions: customId, replySafely, answerInChunks, createInteractionRouter, handleComponent, promptModal, registerCommands, addCommands
  * - attachments: pickAttachments, downloadAttachment (size/type/time limits), describeDownloadFailure
  * - history: iterateMessages, fetchConversation
  * - util: createRateLimiter, createQuota, createKeyedQueue, createBusyKeys, errorMessage, readSecretFile, writeFileAtomic(Sync), readJsonFile(Sync), retryWhileRefused, isConnectionRefused
