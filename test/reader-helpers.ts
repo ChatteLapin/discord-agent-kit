@@ -9,6 +9,8 @@ import { join } from "node:path";
 import * as dr from "../src/reader/index.js";
 
 export const TOKEN = "TESTTOKEN.abcdef.ghijklmnopqrstuvwxyz0123456";
+/** Looks like a real bot token. Put together here, so that secret scanners do not take the source for a leak. */
+export const TOKEN_LIKE = ["MTA5ODc2NTQzMjEwOTg3NjU0", "GaBcDe", "abcdefghijklmnopqrstuvwxyz12345"].join(".");
 export const GUILD = "111111111111111111";
 export const OTHER_GUILD = "222222222222222222";
 export const CHAN = "333333333333333333";

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 process.env.TZ = "Asia/Tokyo";
 
 const dr = await import("../src/reader/index.js");
-const { CHAN, Ctx, FakeCdn, FakeHttp, GUILD, msg, sf } = await import("./reader-helpers.js");
+const { CHAN, Ctx, FakeCdn, FakeHttp, GUILD, TOKEN_LIKE, msg, sf } = await import("./reader-helpers.js");
 
 const READER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "reader");
 
@@ -132,8 +132,8 @@ describe("port-specific behaviour", () => {
     // Expected values were produced with the original Python implementation.
     const cases: Array<[string, string]> = [
       ["\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff10\uff11\uff12", dr.PII], // full-width digits are \d
-      ["\u3042MTA5ODc2NTQzMjEwOTg3NjU0.GaBcDe.abcdefghijklmnopqrstuvwxyz12345",
-        "\u3042MTA5ODc2NTQzMjEwOTg3NjU0.GaBcDe.abcdefghijklmnopqrstuvwxyz12345"], // no \b after a kana
+      [`\u3042${TOKEN_LIKE}`,
+        `\u3042${TOKEN_LIKE}`], // no \b after a kana
       ["\u00e9sk-abcdefghijklmnopqrstu x-sk-abcdefghijklmnopqrstu", `\u00e9sk-abcdefghijklmnopqrstu x-${dr.KEY}`],
       ["\u017fecret=abcdefg", `\u017fecret=${dr.KEY}`], // re.I: long s matches s
       ["ap\u0130_key=abcdefg", `ap\u0130_key=${dr.KEY}`], // re.I: dotted capital I matches i

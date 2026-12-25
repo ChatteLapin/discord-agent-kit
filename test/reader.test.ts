@@ -10,7 +10,7 @@ import { join } from "node:path";
 process.env.TZ = "Asia/Tokyo";
 
 const dr = await import("../src/reader/index.js");
-const { CHAN, Ctx, FakeHttp, GUILD, MINUTE, NOW, OTHER_GUILD, TOKEN, msg, sf } = await import("./reader-helpers.js");
+const { CHAN, Ctx, FakeHttp, GUILD, MINUTE, NOW, OTHER_GUILD, TOKEN, TOKEN_LIKE, msg, sf } = await import("./reader-helpers.js");
 
 type Ctx = InstanceType<typeof Ctx>;
 
@@ -204,7 +204,7 @@ describe("output", () => {
     const c = setup(t);
     const text = [
       "webhook https://discord.com/api/webhooks/123/abcDEF-ghi",
-      "bot MTA5ODc2NTQzMjEwOTg3NjU0.GaBcDe.abcdefghijklmnopqrstuvwxyz12345",
+      `bot ${TOKEN_LIKE}`,
       "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
       "gh ghp_abcdefghijklmnopqrstuvwxyz0123",
       "api_key=hunter2",
