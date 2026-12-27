@@ -34,7 +34,7 @@ Read this before relying on it.
 Requires Node.js 20 or later.
 
 ```bash
-npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.8.0
+npm install -g https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.9.0
 ```
 
 Put the bot token in a file only you can read:
@@ -167,7 +167,8 @@ client.on('interactionCreate', createInteractionRouter({
 ## Without a gateway connection (`/rest`)
 
 For services that only send, or receive interactions over HTTP, there is no need for discord.js or a
-gateway connection. `@chattelapin/discord-agent-kit/rest` uses `fetch` and Node's `crypto` only.
+gateway connection. `@chattelapin/discord-agent-kit/rest` uses `fetch`, and Node's `crypto` only to check the
+signatures of interactions: a bundle that just sends has nothing from Node in it, and runs on edge runtimes too.
 
 ```ts
 import { createDiscordRest, createMessage, executeWebhook, verifyInteractionRequest, messageResponse } from '@chattelapin/discord-agent-kit/rest';
@@ -185,7 +186,7 @@ if (!verifyInteractionRequest(publicKeyHex, req.headers['x-signature-ed25519'], 
 |---|---|
 | Client | `createDiscordRest` (waits out short 429s, retries 5xx and network errors, timeout), `DiscordHTTPError` (status, Discord `code`, URL without tokens) |
 | Messages | `createMessage`, `editMessage` (files replace the attachments), `settleMessage` (same as the bot version), `sendMessageChunks`, `openDM`, `NO_MENTIONS_RAW`; files as multipart |
-| Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`), `parseWebhookUrl` |
+| Webhooks | `executeWebhook` (URL or id/token; `wait`, `threadId`; components such as link buttons are shown), `parseWebhookUrl` |
 | HTTP interactions | `verifyInteractionRequest` (Ed25519, timestamp age), `interactionPublicKey`, `messageResponse`, `deferResponse`, `editOriginalResponse`, `followUp`, `InteractionType`, `InteractionResponseType` |
 
 ## A picture before sending (`discord-shot`)
@@ -227,7 +228,7 @@ const { png, problems } = await shootMessage({ embeds: [embed], components: [row
 Works from ESM and CommonJS (including TypeScript with `"moduleResolution": "node"` and ts-jest). Install a release from its tarball (lock files then need neither git nor SSH):
 
 ```bash
-npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.8.0
+npm install https://codeload.github.com/ChatteLapin/discord-agent-kit/tar.gz/refs/tags/v0.9.0
 ```
 
 If your app is bundled for production (esbuild, webpack, …), the kit is not needed at run time: install it with `--save-dev`. Production machines then have nothing to install for it, and checks that compare the lock file with `node_modules` stay quiet.

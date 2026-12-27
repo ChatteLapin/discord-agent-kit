@@ -7,7 +7,8 @@ import {
   parseWebhookUrl, verifyInteractionRequest, interactionPublicKey, messageResponse, deferResponse,
   editOriginalResponse, followUp, InteractionResponseType,
 } from '../src/rest/index.js';
-import { discordErrorCode, describeDiscordError } from '../src/bot/index.js';
+import { actionRow, discordErrorCode, describeDiscordError, linkButton } from '../src/bot/index.js';
+import { build } from 'esbuild';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
 function fakeFetch(responses: Array<{ status: number; body?: unknown; headers?: Record<string, string> } | Error>) {
@@ -220,6 +221,16 @@ describe('webhooks', () => {
     assert.equal(parseWebhookUrl('not a url'), null);
   });
 
+  test('executeWebhook asks for components to be shown when there are any', async () => {
+    const f = fakeFetch([{ status: 204 }, { status: 204 }, { status: 204 }]);
+    const rest = createDiscordRest({ fetch: f.fetch, sleep: f.sleep });
+    const target = { id: '123456789012345678', token: 't' };
+    await executeWebhook(rest, target, { content: 'x', components: [actionRow([linkButton({ label: 'Open', url: 'https://example.com/' })])] });
+    await executeWebhook(rest, target, { content: 'x', components: [] });
+    await executeWebhook(rest, target, 'x');
+    assert.deepEqual(f.calls.map((c) => new URL(c.url).search), ['?with_components=true', '', '']);
+  });
+
   test('executeWebhook sends no bot token, keeps mentions off, passes wait and thread_id', async () => {
     const f = fakeFetch([{ status: 200, body: { id: 'm' } }, { status: 204 }]);
     const rest = createDiscordRest({ token: TOKEN, fetch: f.fetch, sleep: f.sleep });
@@ -293,4 +304,14 @@ test('src/rest imports only node built-ins and kit files (no discord.js, no depe
       assert.match(m[1]!, /^(node:|\.\/|\.\.\/bot\/)/, `${f} imports ${m[1]}`);
     }
   }
+});
+
+test('a bundle holds only what is used: sending needs nothing from Node', async () => {
+  const bundle = async (code: string) => (await build({
+    stdin: { contents: code, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['node:*'],
+  })).outputFiles[0]!.text;
+  assert.doesNotMatch(await bundle("export { createDiscordRest, executeWebhook } from './dist/rest/index.js'"), /node:/);
+  assert.match(await bundle("export { verifyInteractionRequest } from './dist/rest/index.js'"), /node:crypto/);
+  // The commands run when they are loaded, so they must stay.
+  assert.match(await bundle("import './dist/reader/cli.js'"), /process\.exitCode/);
 });

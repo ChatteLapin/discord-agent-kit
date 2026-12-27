@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 — 2026-12-27
+
+- rest: `executeWebhook` sends components with `with_components=true`. Discord ignores them without it on a webhook that no application owns, so a link button silently went missing. Buttons and selects that call back still need a webhook of an application; on others Discord may now refuse the message.
+- Bundles leave out what is not used (`sideEffects` in package.json): a service that only sends no longer pulls in `node:crypto`, which some edge runtimes do not have.
+
 ## 0.8.0 — 2026-12-26
 
 Nothing needs changing in calling code.

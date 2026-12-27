@@ -84,7 +84,9 @@ function parseWebhookUrl(url) {
 /**
  * Execute a webhook. The target is a webhook URL or {id, token}; no bot token is sent. Mentions are off
  * unless the payload sets allowed_mentions. Throws TypeError for a string that is not a webhook URL or a
- * malformed id/token. Not retried after a network error or 5xx (it may have posted); pass the message once.
+ * malformed id/token. Components are sent with `with_components`, without which Discord ignores them; a
+ * webhook that no application owns can only send those that do not call back, such as link buttons and text.
+ * Not retried after a network error or 5xx (it may have posted); pass the message once.
  */
 async function executeWebhook(rest, target, payload, opts = {}) {
     const t = typeof target === 'string' ? parseWebhookUrl(target) : target;
@@ -99,7 +101,7 @@ async function executeWebhook(rest, target, payload, opts = {}) {
         p.avatar_url = opts.avatarUrl;
     const res = await rest.post(`/webhooks/${t.id}/${t.token}`, p, {
         auth: false,
-        query: { wait: opts.wait ? true : undefined, thread_id: opts.threadId },
+        query: { wait: opts.wait ? true : undefined, thread_id: opts.threadId, with_components: p.components?.length ? true : undefined },
         ...(opts.files ? { files: opts.files } : {}),
     });
     return opts.wait ? res : null;
