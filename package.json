@@ -1,6 +1,6 @@
 {
   "name": "@chattelapin/discord-agent-kit",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Read-only, allowlisted Discord reader for AI agents (prompt-injection-aware fencing, redaction), pictures of messages before they are sent, and small discord.js bot helpers.",
   "license": "MIT",
   "author": "ChatteLapin",
@@ -9,6 +9,10 @@
     "url": "git+https://github.com/ChatteLapin/discord-agent-kit.git"
   },
   "type": "module",
+  "sideEffects": [
+    "./dist/reader/cli.js",
+    "./dist/shot/cli.js"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -93,6 +97,7 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "discord.js": "^14.28.1",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   },
