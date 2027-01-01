@@ -29,8 +29,9 @@ assert.match(fromHere('@chattelapin/discord-agent-kit/shot').renderMessages('**a
 assert.match(require.resolve('@chattelapin/discord-agent-kit/bot', { paths: [here] }), /dist[\\/]cjs[\\/]bot[\\/]index\.js$/);
 console.log('require: ok');
 
-const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-for (const m of ['node10', 'node16']) {
+// TypeScript 7 no longer has node10, so projects that use it are on an older TypeScript: check those with 5.
+for (const [typescript, m] of [['typescript-5', 'node10'], ['typescript-5', 'node16'], ['typescript', 'node16']]) {
+  const tsc = join(root, 'node_modules', typescript, 'bin', 'tsc');
   execFileSync(process.execPath, [tsc, '-p', join(here, `tsconfig.${m}.json`)], { stdio: 'inherit' });
-  console.log(`types (${m}): ok`);
+  console.log(`types (${typescript}, ${m}): ok`);
 }

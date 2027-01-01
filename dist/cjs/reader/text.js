@@ -71,8 +71,7 @@ exports.REDACTIONS = [
     // card numbers with separators
     [re(`(?<!${D})${D}{4}[ -]${D}{4}[ -]${D}{4}[ -]${D}{1,7}(?!${D})`), constants_js_1.PII],
     // phone numbers (Japanese formats)
-    [re(`(?<!${D})(?:0${D}{1,4}-${D}{1,4}-${D}{3,4}|0[5789]0${D}{8}|\\+81[- ]?${D}{1,4}[- ]?${D}{1,4}[- ]?${D}{3,4})(?!${D})`),
-        constants_js_1.PII],
+    [re(`(?<!${D})(?:0${D}{1,4}-${D}{1,4}-${D}{3,4}|0[5789]0${D}{8}|\\+81[- ]?${D}{1,4}[- ]?${D}{1,4}[- ]?${D}{3,4})(?!${D})`), constants_js_1.PII],
     // 12-digit national IDs and 13-16 digit card numbers. 17+ digit Discord IDs and 13-digit
     // numbers starting with 1 (Unix epoch milliseconds) are kept.
     [re(`(?<![${D}.])(?!1${D}{12}(?![${D}.]))${D}{12,16}(?![${D}.])`), constants_js_1.PII],

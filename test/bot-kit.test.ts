@@ -710,9 +710,9 @@ describe('lifecycle', () => {
     const logs: string[] = [];
     const client = { on: (e: string, h: (...a: unknown[]) => void) => handlers.set(e, h), destroy: async () => { destroyed = true; } };
     let hooked = false;
-    const remove = k.installLifecycle(client, { log: (m, _e, kind) => logs.push(`${kind}: ${m}`), signals: ['SIGUSR2'], exit: false, onShutdown: () => { hooked = true; } });
+    const remove = k.installLifecycle(client, { log: (m, _e, kind) => logs.push(`${kind}: ${m}`), signals: ['SIGHUP'], exit: false, onShutdown: () => { hooked = true; } });
     handlers.get('error')!(new Error('x'));
-    process.emit('SIGUSR2', 'SIGUSR2');
+    process.emit('SIGHUP', 'SIGHUP');
     await new Promise(r => setTimeout(r, 0));
     remove();
     assert.deepEqual(logs, ['client-error: discord client error']);
@@ -783,11 +783,11 @@ describe('review fixes', () => {
     const client = { on: () => undefined, destroy: async () => { destroyed = true; } };
     const logs: string[] = [];
     const remove = k.installLifecycle(client, {
-      signals: ['SIGUSR2'], exit: false, shutdownTimeoutMs: 20,
+      signals: ['SIGHUP'], exit: false, shutdownTimeoutMs: 20,
       onShutdown: () => new Promise(() => undefined),
       log: (_m, _e, kind) => logs.push(kind),
     });
-    process.emit('SIGUSR2', 'SIGUSR2');
+    process.emit('SIGHUP', 'SIGHUP');
     await new Promise(r => setTimeout(r, 60));
     remove();
     assert.deepEqual(logs, ['shutdown-hook-failed']);

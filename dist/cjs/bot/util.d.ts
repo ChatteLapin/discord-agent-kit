@@ -207,7 +207,7 @@ export declare function writeFileAtomic(path: string, data: string | Uint8Array,
 export declare function writeFileAtomicSync(path: string, data: string | Uint8Array, opts?: WriteAtomicOptions): void;
 /** A JSON file that could not be parsed or did not pass validation. */
 export declare class JsonFileError extends Error {
-    readonly code: "CORRUPT";
+    readonly code: 'CORRUPT';
     readonly path: string;
     constructor(path: string, message: string, options?: {
         cause?: unknown;
