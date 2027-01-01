@@ -48,10 +48,10 @@ export declare function deferResponse(opts?: {
 }): {
     type: 6;
 } | {
+    type: 5;
     data?: {
         flags: number;
     } | undefined;
-    type: 5;
 };
 /** Edit the original response (after a defer). Uses the interaction token; no bot token is sent. */
 export declare function editOriginalResponse(rest: DiscordRest, applicationId: string, interactionToken: string, payload: MessagePayload | string): Promise<RawMessage>;

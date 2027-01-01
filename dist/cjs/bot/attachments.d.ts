@@ -70,7 +70,7 @@ export type DownloadResult = {
 /** "text/csv; charset=utf-8" → "text/csv". */
 export declare function mediaType(contentType: string | null | undefined): string;
 /** Discord's attachment hosts. */
-export declare const DISCORD_CDN_HOSTS: readonly ["cdn.discordapp.com", "media.discordapp.net"];
+export declare const DISCORD_CDN_HOSTS: readonly ['cdn.discordapp.com', 'media.discordapp.net'];
 /**
  * Download an attachment with limits. Never throws. The size is checked before downloading (when known),
  * against Content-Length, and while reading, so an oversized file is never held in memory.

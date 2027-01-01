@@ -81,8 +81,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type: 'commonjs'}))\" && chmod +x dist/reader/cli.js dist/shot/cli.js",
-    "type-check": "tsc --noEmit",
+    "build": "rm -rf dist && node node_modules/typescript/bin/tsc -p tsconfig.build.json && node node_modules/typescript/bin/tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type: 'commonjs'}))\" && chmod +x dist/reader/cli.js dist/shot/cli.js",
+    "type-check": "node node_modules/typescript/bin/tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "test:cjs": "node test/cjs/run.cjs"
   },
@@ -99,7 +99,8 @@
     "discord.js": "^14.28.1",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^7.1.2",
+    "typescript-5": "npm:typescript@^5.9.3"
   },
   "typesVersions": {
     "*": {
